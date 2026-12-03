@@ -1,0 +1,36 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #f2f4fa;
+  --color-ink: #1b2150;
+  --color-muted: #5b6190;
+  --color-line: #e4e7f4;
+  --color-navy: #1b2559;
+  --color-navy-2: #2a3680;
+  --color-indigo: #4150c8;
+  --color-indigo-soft: #e8ebfb;
+  --color-ok: #157347;
+  --color-ok-soft: #e1f5ea;
+  --color-warn: #9a5b00;
+  --color-warn-soft: #fff1d6;
+  --color-danger: #b3261e;
+  --color-danger-soft: #fde6e4;
+  --shadow-card: 0 1px 2px rgb(27 37 89 / 0.05), 0 10px 28px -10px rgb(27 37 89 / 0.14);
+}
+
+html { font-size: 18px; }
+@media (min-width: 1024px) { html { font-size: 19px; } }
+@media (min-width: 1536px) { html { font-size: 20px; } }
+
+body { background: var(--color-canvas); color: var(--color-ink); line-height: 1.65; }
+:focus-visible { outline: 3px solid var(--color-indigo); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+@layer components {
+  .card { @apply rounded-2xl border border-line bg-white p-4 shadow-card sm:rounded-3xl sm:p-6; }
+  .field { @apply w-full min-h-12 rounded-xl border-2 border-line bg-white px-4 py-2.5 text-base sm:text-lg; }
+  .field:focus { border-color: var(--color-indigo); outline: none; }
+  .btn { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-navy px-5 text-base font-bold text-white transition-colors hover:bg-navy-2 sm:min-h-14 sm:text-lg; }
+  .btn-soft { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-indigo-soft px-4 text-base font-bold text-navy transition-colors hover:bg-indigo/15; }
+  .h2 { @apply mb-3 text-lg font-bold sm:text-xl; }
+}
