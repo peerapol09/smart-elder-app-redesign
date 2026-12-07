@@ -1,36 +1,106 @@
 @import "tailwindcss";
 
+/* 
+  ==========================================================================
+  1. Theme Configuration (Tailwind CSS v4)
+  โทนสีธีม Smart Health Hub: ออกแบบเพื่อ Universal Design
+  เน้นความสะอาด โปร่ง สบายตา เหมาะสำหรับผู้ใช้งานทุกเพศ ทุกวัย
+  ==========================================================================
+*/
 @theme {
+  /* โทนสีพื้นหลังและสีตัวอักษรหลัก */
   --color-canvas: #f2f4fa;
   --color-ink: #1b2150;
   --color-muted: #5b6190;
   --color-line: #e4e7f4;
+
+  /* โทนสีน้ำเงิน/อินดิโก (แบรนด์และปุ่มหลัก) */
   --color-navy: #1b2559;
   --color-navy-2: #2a3680;
   --color-indigo: #4150c8;
   --color-indigo-soft: #e8ebfb;
+
+  /* โทนสีแจ้งสถานะสุขภาพ (สากล: เขียว = ปกติ, เหลือง/ส้ม = เฝ้าระวัง, แดง = ผิดปกติ/ฉุกเฉิน) */
   --color-ok: #157347;
   --color-ok-soft: #e1f5ea;
   --color-warn: #9a5b00;
   --color-warn-soft: #fff1d6;
   --color-danger: #b3261e;
   --color-danger-soft: #fde6e4;
+
+  /* เงาการ์ดและปุ่มกด เพิ่มมิติแบบ Soft Medical Dashboard */
   --shadow-card: 0 1px 2px rgb(27 37 89 / 0.05), 0 10px 28px -10px rgb(27 37 89 / 0.14);
 }
 
-html { font-size: 18px; }
-@media (min-width: 1024px) { html { font-size: 19px; } }
-@media (min-width: 1536px) { html { font-size: 20px; } }
+/* 
+  ==========================================================================
+  2. Base Typography & Accessibility Settings
+  ปรับขนาดฟอนต์เริ่มต้นให้ใหญ่พอเหมาะ อ่านง่ายสบายตาโดยไม่ต้องซูม
+  ==========================================================================
+*/
+html { 
+  font-size: 18px; 
+}
+@media (min-width: 1024px) { 
+  html { font-size: 19px; } 
+}
+@media (min-width: 1536px) { 
+  html { font-size: 20px; } 
+}
 
-body { background: var(--color-canvas); color: var(--color-ink); line-height: 1.65; }
-:focus-visible { outline: 3px solid var(--color-indigo); outline-offset: 3px; }
-@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+body { 
+  background-color: var(--color-canvas); 
+  color: var(--color-ink); 
+  line-height: 1.65; 
+}
 
+/* การเน้นสถานะ Focus สำหรับคีย์บอร์ดและ Screen Reader เพื่อรองรับมาตรฐาน Accessibility (WCAG) */
+:focus-visible { 
+  outline: 3px solid var(--color-indigo); 
+  outline-offset: 3px; 
+}
+
+/* ปิด Animation อัตโนมัติสำหรับผู้ใช้ที่ตั้งค่าลดการเคลื่อนไหวเพื่อป้องกันอาการเวียนหัว (Accessibility) */
+@media (prefers-reduced-motion: reduce) { 
+  * { 
+    animation: none !important; 
+    transition: none !important; 
+  } 
+}
+
+/* 
+  ==========================================================================
+  3. Reusable UI Components Layer
+  คลาสส่วนประกอบหลักของระบบ ใช้ร่วมกันทั้งแอปเพื่อให้ดีไซน์เป็นไปในทิศทางเดียวกัน
+  ==========================================================================
+*/
 @layer components {
-  .card { @apply rounded-2xl border border-line bg-white p-4 shadow-card sm:rounded-3xl sm:p-6; }
-  .field { @apply w-full min-h-12 rounded-xl border-2 border-line bg-white px-4 py-2.5 text-base sm:text-lg; }
-  .field:focus { border-color: var(--color-indigo); outline: none; }
-  .btn { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-navy px-5 text-base font-bold text-white transition-colors hover:bg-navy-2 sm:min-h-14 sm:text-lg; }
-  .btn-soft { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-indigo-soft px-4 text-base font-bold text-navy transition-colors hover:bg-indigo/15; }
-  .h2 { @apply mb-3 text-lg font-bold sm:text-xl; }
+  /* การ์ดคอนเทนต์หลัก (Card) */
+  .card { 
+    @apply rounded-2xl border border-line bg-white p-4 shadow-card sm:rounded-3xl sm:p-6; 
+  }
+  
+  /* ช่องกรอกข้อมูล (Form Field) ขนาดใหญ่ อ่านง่าย กดสะดวกบนจอสัมผัส */
+  .field { 
+    @apply w-full min-h-12 rounded-xl border-2 border-line bg-white px-4 py-2.5 text-base transition-colors placeholder:text-muted/60 sm:min-h-14 sm:text-lg; 
+  }
+  .field:focus { 
+    border-color: var(--color-indigo); 
+    outline: none; 
+  }
+
+  /* ปุ่มกดหลัก (Primary Button) สีน้ำเงินเข้ม ตัวหนังสือขาว */
+  .btn { 
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-navy px-5 text-base font-bold text-white transition-all hover:bg-navy-2 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 sm:min-h-14 sm:text-lg; 
+  }
+
+  /* ปุ่มกดรอง (Soft / Secondary Button) สีฟ้าอ่อน ตัวหนังสือสีกรมท่า */
+  .btn-soft { 
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-indigo-soft px-4 text-base font-bold text-navy transition-all hover:bg-indigo/15 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 sm:min-h-14 sm:text-lg; 
+  }
+
+  /* หัวข้อระดับ 2 สำหรับใช้ในกล่องคอนเทนต์ */
+  .h2 { 
+    @apply mb-3 text-lg font-bold text-navy sm:text-xl; 
+  }
 }

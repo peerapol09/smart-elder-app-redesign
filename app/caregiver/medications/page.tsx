@@ -1,0 +1,539 @@
+"use client";
+
+import { useState, useRef, useEffect } from "react";
+import {
+  Bell,
+  Camera,
+  Check,
+  Clock,
+  Pill,
+  Settings,
+  Sparkles,
+  Smartphone,
+  Trash2,
+  Upload,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import Shell from "@/components/Shell";
+
+type MedicationItem = {
+  id: string;
+  name: string;
+  dosage: string;
+  instructions: string;
+  frequencyHours: number;
+  startTime: string;
+  rawText?: string;
+  previewUrl?: string;
+};
+
+type NotificationSettings = {
+  popup: boolean;
+  sound: boolean;
+  vibrate: boolean;
+};
+
+export default function MedicationPage() {
+  const [isScanning, setIsScanning] = useState(false);
+  const [previewImg, setPreviewImg] = useState<string | null>(null);
+  const [permissionGranted, setPermissionGranted] = useState(false);
+  const [toastNotification, setToastNotification] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+
+  // ตัวเลือกการแจ้งเตือนทั้ง 3 แบบ (เปิดไว้เป็น default)
+  const [notifSettings, setNotifSettings] = useState<NotificationSettings>({
+    popup: true,
+    sound: true,
+    vibrate: true,
+  });
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Form State
+  const [medName, setMedName] = useState("");
+  const [dosage, setDosage] = useState("");
+  const [instructions, setInstructions] = useState("");
+  const [frequencyHours, setFrequencyHours] = useState(8);
+  const [startTime, setStartTime] = useState("08:00");
+  const [rawOcrText, setRawOcrText] = useState("");
+
+  // รายการยาสะสมในเครื่อง
+  const [medList, setMedList] = useState<MedicationItem[]>([]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setPermissionGranted(Notification.permission === "granted");
+    }
+  }, []);
+
+  // ฟังก์ชันขอสิทธิ์การแจ้งเตือน
+  async function requestNotificationPermission() {
+    if (!("Notification" in window)) {
+      alert("เบราว์เซอร์นี้ไม่รองรับระบบ Notification");
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    if (perm === "granted") {
+      setPermissionGranted(true);
+      triggerAlarm("เปิดการใช้งานแจ้งเตือนระบบเรียบร้อยแล้ว!");
+    }
+  }
+
+  // ปล่อยการแจ้งเตือนตามตัวเลือกที่ผู้ใช้ตั้งค่าไว้ (Popup / Sound / Vibrate)
+  function triggerAlarm(message: string) {
+    // 1. Toast UI มุมขวาล่างสำหรับ PC
+    setToastNotification(message);
+    setTimeout(() => setToastNotification(null), 8000);
+
+    // 2. Pop-up Notification (ถ้าระบบอนุญาต และผู้ใช้เปิดสวิตช์ popup)
+    if (
+      notifSettings.popup &&
+      "Notification" in window &&
+      Notification.permission === "granted"
+    ) {
+      new Notification("🔔 ได้เวลาทานยาแล้ว!", {
+        body: message,
+        icon: "/favicon.ico",
+      });
+    }
+
+    // 3. ระบบสั่นบนมือถือ (ถ้าผู้ใช้เปิดสวิตช์ vibrate)
+    if (
+      notifSettings.vibrate &&
+      "navigator" in window &&
+      "vibrate" in navigator
+    ) {
+      navigator.vibrate([500, 250, 500, 250, 500]);
+    }
+
+    // 4. เสียงแจ้งเตือน (ถ้าผู้ใช้เปิดสวิตช์ sound)
+    if (notifSettings.sound) {
+      try {
+        const AudioContextClass =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        const audioCtx = new AudioContextClass();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime); // โน้ต A5
+        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 1.2);
+      } catch (e) {
+        console.log("Audio play error:", e);
+      }
+    }
+  }
+
+  // ส่งรูปภาพให้ AI สแกนวิเคราะห์ฉลากยา
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const url = URL.createObjectURL(file);
+    setPreviewImg(url);
+    setIsScanning(true);
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    try {
+      const res = await fetch("/api/scan-medication", {
+        method: "POST",
+        body: formData,
+      });
+      const result = await res.json();
+
+      if (result.success && result.data) {
+        setMedName(result.data.medication_name || "");
+        setDosage(result.data.dosage || "");
+        setInstructions(result.data.instructions || "");
+        setFrequencyHours(result.data.suggested_frequency_hours || 8);
+        setRawOcrText(result.data.raw_ocr_text || "");
+      }
+    } catch (err) {
+      console.error("สแกนยาไม่สำเร็จ:", err);
+    } finally {
+      setIsScanning(false);
+    }
+  }
+
+  // บันทึกรายการเตือนกินยา
+  function handleAddMedication(e: React.FormEvent) {
+    e.preventDefault();
+    if (!medName.trim()) return;
+
+    const newItem: MedicationItem = {
+      id: `med-${Date.now()}`,
+      name: medName,
+      dosage,
+      instructions,
+      frequencyHours,
+      startTime,
+      rawText: rawOcrText,
+      previewUrl: previewImg ?? undefined,
+    };
+
+    setMedList((prev) => [newItem, ...prev]);
+
+    // ปล่อยแจ้งเตือนตามสไตล์ที่เลือกไว้
+    triggerAlarm(
+      `เพิ่มตารางยา "${medName}" เตือนทุกๆ ${frequencyHours} ชั่วโมง เรียบร้อยแล้ว`
+    );
+
+    // Reset Form
+    setMedName("");
+    setDosage("");
+    setInstructions("");
+    setPreviewImg(null);
+    setRawOcrText("");
+  }
+
+  function handleDeleteMed(id: string) {
+    setMedList((prev) => prev.filter((item) => item.id !== id));
+  }
+
+  function toggleSetting(key: keyof NotificationSettings) {
+    setNotifSettings((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  return (
+    <Shell title="ระบบตั้งเวลาเตือนกินยา & สแกนซองยาด้วย AI">
+      {/* Toast Notification มุมขวาล่างสำหรับ PC */}
+      {toastNotification && (
+        <div
+          role="alert"
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-2xl border border-indigo/20 bg-navy p-4 text-white shadow-2xl animate-bounce"
+        >
+          <div className="flex size-10 items-center justify-center rounded-xl bg-indigo">
+            <Volume2 className="size-5 text-white" />
+          </div>
+          <div>
+            <p className="font-bold text-sm">การแจ้งเตือนเตือนกินยา</p>
+            <p className="text-xs text-slate-200">{toastNotification}</p>
+          </div>
+        </div>
+      )}
+
+      {/* แถบการแจ้งเตือน + ปุ่มตั้งค่า 3 ตัวเลือก */}
+      <div className="rounded-2xl bg-indigo-soft/60 p-4 transition-all">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-indigo text-white">
+              <Bell className="size-5" />
+            </div>
+            <div>
+              <p className="font-bold text-navy">
+                สไตล์การแจ้งเตือน:{" "}
+                <span className="text-xs font-normal text-indigo">
+                  {[
+                    notifSettings.popup && "Pop-up",
+                    notifSettings.sound && "เสียง",
+                    notifSettings.vibrate && "สั่น",
+                  ]
+                    .filter(Boolean)
+                    .join(" + ") || "ปิดทั้งหมด"}
+                </span>
+              </p>
+              <p className="text-xs text-muted">
+                {permissionGranted
+                  ? "พร้อมใช้งาน สามารถปรับรูปแบบการเตือนได้ที่ปุ่มตั้งค่า"
+                  : "กรุณากดเปิดสิทธิ์การแจ้งเตือนก่อนใช้งาน"}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {!permissionGranted && (
+              <button
+                type="button"
+                onClick={requestNotificationPermission}
+                className="btn !py-2 !text-xs"
+              >
+                เปิดสิทธิ์แจ้งเตือน
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowSettings((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                showSettings
+                  ? "bg-navy text-white border-navy"
+                  : "bg-white text-navy border-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              <Settings className="size-4" />
+              <span>ตั้งค่ารูปแบบการแจ้งเตือน</span>
+            </button>
+          </div>
+        </div>
+
+        {/* แผงสวิตช์เลือกรูปแบบการแจ้งเตือน 3 ปุ่ม */}
+        {showSettings && (
+          <div className="mt-4 border-t border-indigo-soft/80 pt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {/* สวิตช์ 1: Pop-up Notification */}
+            <button
+              type="button"
+              onClick={() => toggleSetting("popup")}
+              className={`flex items-center justify-between rounded-xl p-3 border text-xs font-bold transition ${
+                notifSettings.popup
+                  ? "border-indigo bg-white text-navy shadow-sm"
+                  : "border-slate-200 bg-slate-100/60 text-muted"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Bell className={`size-4 ${notifSettings.popup ? "text-indigo" : "text-muted"}`} />
+                <span>การแจ้งเตือน Pop-up</span>
+              </div>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] ${notifSettings.popup ? "bg-ok/20 text-ok" : "bg-slate-200 text-muted"}`}>
+                {notifSettings.popup ? "เปิด" : "ปิด"}
+              </span>
+            </button>
+
+            {/* สวิตช์ 2: เสียงแจ้งเตือน */}
+            <button
+              type="button"
+              onClick={() => toggleSetting("sound")}
+              className={`flex items-center justify-between rounded-xl p-3 border text-xs font-bold transition ${
+                notifSettings.sound
+                  ? "border-indigo bg-white text-navy shadow-sm"
+                  : "border-slate-200 bg-slate-100/60 text-muted"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {notifSettings.sound ? (
+                  <Volume2 className="size-4 text-indigo" />
+                ) : (
+                  <VolumeX className="size-4 text-muted" />
+                )}
+                <span>เสียงแจ้งเตือน</span>
+              </div>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] ${notifSettings.sound ? "bg-ok/20 text-ok" : "bg-slate-200 text-muted"}`}>
+                {notifSettings.sound ? "เปิด" : "ปิด"}
+              </span>
+            </button>
+
+            {/* สวิตช์ 3: การสั่นของอุปกรณ์ */}
+            <button
+              type="button"
+              onClick={() => toggleSetting("vibrate")}
+              className={`flex items-center justify-between rounded-xl p-3 border text-xs font-bold transition ${
+                notifSettings.vibrate
+                  ? "border-indigo bg-white text-navy shadow-sm"
+                  : "border-slate-200 bg-slate-100/60 text-muted"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Smartphone className={`size-4 ${notifSettings.vibrate ? "text-indigo" : "text-muted"}`} />
+                <span>การสั่น (Vibrate)</span>
+              </div>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] ${notifSettings.vibrate ? "bg-ok/20 text-ok" : "bg-slate-200 text-muted"}`}>
+                {notifSettings.vibrate ? "เปิด" : "ปิด"}
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-2">
+        {/* ฝั่งซ้าย: ถ่ายภาพ/แนบรูป & AI OCR สแกนฉลากยา */}
+        <section className="card space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+            <Sparkles className="size-5 text-indigo" />
+            <h2 className="h2 !mb-0">ถ่ายภาพ / แนบรูปฉลากยาด้วย AI</h2>
+          </div>
+
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            ref={fileInputRef}
+            onChange={handleFileChange}
+            className="hidden"
+          />
+
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="btn flex-1 justify-center"
+            >
+              <Camera className="size-4" />
+              <span>เปิดกล้องถ่ายซองยา</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="btn-soft flex-1 justify-center"
+            >
+              <Upload className="size-4" />
+              <span>แนบรูปภาพจากคลัง</span>
+            </button>
+          </div>
+
+          {previewImg && (
+            <div className="relative mt-3 overflow-hidden rounded-2xl border border-slate-200">
+              <img
+                src={previewImg}
+                alt="รูปภาพซองยา"
+                className="h-48 w-full object-cover"
+              />
+              {isScanning && (
+                <div className="absolute inset-0 flex items-center justify-center bg-navy/70 font-bold text-white backdrop-blur-sm">
+                  <Sparkles className="mr-2 size-5 animate-spin" />
+                  AI กำลังวิเคราะห์ข้อความบนฉลากยาอย่างละเอียด...
+                </div>
+              )}
+            </div>
+          )}
+
+          {rawOcrText && (
+            <div className="rounded-2xl bg-slate-50 p-3.5 text-xs text-muted border border-slate-200">
+              <p className="font-bold text-navy mb-1">
+                ข้อความที่ AI สแกนได้จากฉลาก (ไม่บิดเบือนเนื้อหา):
+              </p>
+              <p className="italic text-ink font-mono">{rawOcrText}</p>
+            </div>
+          )}
+        </section>
+
+        {/* ฝั่งขวา: ฟอร์มป้อน/ตรวจทานข้อมูล + รอบการเตือน */}
+        <form onSubmit={handleAddMedication} className="card space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+            <Pill className="size-5 text-indigo" />
+            <h2 className="h2 !mb-0">ข้อมูลยาและตั้งเวลาเตือน</h2>
+          </div>
+
+          <label className="block font-bold text-navy">
+            ชื่อยา / ตัวยาสำคัญ *
+            <input
+              type="text"
+              required
+              value={medName}
+              onChange={(e) => setMedName(e.target.value)}
+              placeholder="เช่น พาราเซตามอล 500mg, ยาลดความดัน"
+              className="field mt-1.5 font-normal"
+            />
+          </label>
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block font-bold text-navy">
+              ขนาดรับประทาน *
+              <input
+                type="text"
+                required
+                value={dosage}
+                onChange={(e) => setDosage(e.target.value)}
+                placeholder="เช่น 1 เม็ด, 10 ml"
+                className="field mt-1.5 font-normal"
+              />
+            </label>
+
+            <label className="block font-bold text-navy">
+              เวลาเริ่มมื้อแรก
+              <input
+                type="time"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+                className="field mt-1.5 font-normal"
+              />
+            </label>
+          </div>
+
+          <label className="block font-bold text-navy">
+            เตือนทุกกี่ชั่วโมง (ความถี่การกิน) *
+            <select
+              value={frequencyHours}
+              onChange={(e) => setFrequencyHours(Number(e.target.value))}
+              className="field mt-1.5 font-normal"
+            >
+              <option value={4}>ทุก 4 ชั่วโมง (6 มื้อ/วัน)</option>
+              <option value={6}>ทุก 6 ชั่วโมง (4 มื้อ/วัน)</option>
+              <option value={8}>ทุก 8 ชั่วโมง (3 มื้อ/วัน - เช้า/กลางวัน/เย็น)</option>
+              <option value={12}>ทุก 12 ชั่วโมง (2 มื้อ/วัน - เช้า/เย็น)</option>
+              <option value={24}>ทุก 24 ชั่วโมง (วันละ 1 ครั้ง)</option>
+            </select>
+          </label>
+
+          <label className="block font-bold text-navy">
+            คำแนะนำเพิ่มเติม / ข้อควรระวัง
+            <textarea
+              rows={2}
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+              placeholder="เช่น รับประทานหลังอาหารทันที ดื่มน้ำตามมากๆ"
+              className="field mt-1.5 font-normal"
+            />
+          </label>
+
+          <button type="submit" className="btn w-full justify-center !py-3">
+            <Check className="size-5" />
+            <span>บันทึกตารางเตือนกินยา</span>
+          </button>
+        </form>
+      </div>
+
+      {/* ตารางแสดงรายการยาที่ตั้งเตือนไว้ */}
+      <section className="card">
+        <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+          <Clock className="size-5 text-indigo" />
+          <h2 className="h2 !mb-0">รายการยาที่ตั้งเตือนไว้ ({medList.length})</h2>
+        </div>
+
+        {medList.length > 0 ? (
+          <div className="mt-4 space-y-3">
+            {medList.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-slate-50 p-4 border border-slate-200"
+              >
+                <div className="flex items-start gap-3">
+                  {item.previewUrl ? (
+                    <img
+                      src={item.previewUrl}
+                      alt={item.name}
+                      className="size-14 rounded-xl object-cover border border-slate-200"
+                    />
+                  ) : (
+                    <div className="flex size-14 items-center justify-center rounded-xl bg-indigo-soft text-indigo">
+                      <Pill className="size-7" />
+                    </div>
+                  )}
+                  <div>
+                    <h3 className="font-bold text-navy text-base">{item.name}</h3>
+                    <p className="text-xs text-muted">
+                      ทานครั้งละ <span className="font-bold text-navy">{item.dosage}</span> ·
+                      เตือนทุกๆ <span className="font-bold text-indigo">{item.frequencyHours} ชั่วโมง</span> (เริ่ม {item.startTime} น.)
+                    </p>
+                    {item.instructions && (
+                      <p className="mt-1 text-xs text-ink font-medium">
+                        คำแนะนำ: {item.instructions}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleDeleteMed(item.id)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-danger/30 bg-danger-soft px-3 py-1.5 text-xs font-bold text-danger hover:bg-danger hover:text-white transition"
+                >
+                  <Trash2 className="size-3.5" />
+                  <span>ลบการเตือน</span>
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-muted">ยังไม่มีรายการยาที่ตั้งเตือนไว้</p>
+        )}
+      </section>
+    </Shell>
+  );
+}

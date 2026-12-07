@@ -1,84 +1,302 @@
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
-import { requireUser } from "@/lib/supabase/server";
-import { Sidebar, BottomBar, type Role } from "./Nav";
-import Aside from "./Aside";
-import SosButton from "./SosButton";
-import Tour from "./Tour";
+"use client";
 
-type ShellProps = {
-  /** หัวข้อหลักของหน้า (แสดงใน <h1>) */
-  title: string;
-  /** ลิงก์ปุ่มย้อนกลับ เช่น "/elder/dashboard" (ถ้าไม่ส่งมาจะไม่แสดงปุ่มย้อนกลับ) */
-  back?: string;
-  /** เนื้อหาหลักเฉพาะของแต่ละหน้า */
-  children: React.ReactNode;
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  HeartPulse,
+  LogOut,
+  Menu,
+  Pill,
+  Sparkles,
+  UserCog,
+  UserPlus,
+  Users,
+  X,
+} from "lucide-react";
+
+type ManagedMember = {
+  id: string;
+  full_name: string;
+  relationship?: string | null;
 };
 
-/**
- * กรอบหน้าหลักร่วมกันทุกหน้า (App Shell)
- * - Desktop (lg/xl): ซ้าย = Sidebar เมนูหลัก · กลาง = เนื้อหาหลัก + Tour · ขวา = Aside สรุปข้อมูล & ปุ่ม Auth
- * - Mobile / Tablet: เมนูหลักอยู่ด้านล่าง (BottomBar), Aside ต่อท้ายเนื้อหา และมีปุ่ม SOS สำหรับผู้สูงอายุ
- */
-export default async function Shell({ title, back, children }: ShellProps) {
-  // 1. ตรวจสอบสิทธิ์ผู้ใช้ฝั่ง Server (หากยังไม่ล็อกอินจะถูก redirect ไป /login อัตโนมัติ)
-  const { sb, user } = await requireUser();
+type ShellProps = {
+  title: string;
+  back?: string;
+  children: React.ReactNode;
+  profile?: {
+    full_name?: string | null;
+    role?: string | null;
+  } | null;
+  managedMembers?: ManagedMember[];
+  activeMemberId?: string;
+};
 
-  // 2. ดึงข้อมูลโปรไฟล์ของผู้ใช้ปัจจุบัน (ใช้ maybeSingle เพื่อไม่ให้ throw error กรณีแถวยังไม่ถูกสร้าง)
-  const { data: profile } = await sb
-    .from("profiles")
-    .select("full_name, role, phone_number")
-    .eq("id", user.id)
-    .maybeSingle();
+const NAV_ITEMS = [
+  { href: "/caregiver/dashboard", label: "ภาพรวม", icon: Activity },
+  { href: "/caregiver/dashboard#trends", label: "แนวโน้ม", icon: BarChart3 },
+  { href: "/caregiver/dashboard#alerts", label: "ผิดปกติ", icon: AlertTriangle },
+  { href: "/caregiver/medications", label: "เตือนกินยา", icon: Pill },
+  { href: "/caregiver/ai", label: "AI", icon: Sparkles },
+  { href: "/caregiver/dashboard#add-member", label: "เพิ่มคน", icon: UserPlus },
+];
 
-  // 3. กำหนด Role ของผู้ใช้งาน (อิงจากตาราง profiles เป็นหลัก หากไม่มีให้ดู metadata แล้ว fallback เป็น "elder")
-  const rawRole = profile?.role ?? user.user_metadata?.role;
-  const role: Role = rawRole === "caregiver" ? "caregiver" : "elder";
+export default function Shell({
+  title,
+  children,
+  profile,
+  managedMembers = [],
+  activeMemberId,
+}: ShellProps) {
+  const pathname = usePathname();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
-    // เว้นระยะด้านซ้ายบนจอ lg/xl ให้พอกับความกว้างของ Sidebar (w-24 / xl:w-64)
-    <div className="min-h-dvh bg-canvas lg:pl-24 xl:pl-64">
-      {/* แถบเมนูด้านซ้าย (แสดงเฉพาะจอ lg ขึ้นไป) */}
-      <Sidebar role={role} />
+    <div className="min-h-screen bg-slate-50 text-ink">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur xl:hidden">
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
+          <Link href="/caregiver/dashboard" className="flex items-center gap-2.5">
+            <span className="flex size-9 items-center justify-center rounded-xl bg-navy text-white">
+              <HeartPulse aria-hidden className="size-5" />
+            </span>
+            <span className="font-bold text-navy">Smart Health Hub</span>
+          </Link>
 
-      {/* คอนเทนต์หลักแบ่ง 2 คอลัมน์บนจอใหญ่ (เนื้อหาหลัก + แผงสรุปด้านขวา) และเรียงแถวเดียวบนมือถือ */}
-      {/* pb-40 บนมือถือ/แท็บเล็ต เพื่อเว้นที่ให้ BottomBar และ SosButton ไม่ทับเนื้อหาส่วนล่างสุด */}
-      <div className="mx-auto grid max-w-[1500px] gap-5 p-4 pb-44 sm:p-6 sm:pb-44 lg:grid-cols-[minmax(0,1fr)_18rem] lg:pb-10 xl:grid-cols-[minmax(0,1fr)_21rem] xl:gap-8 xl:p-8">
-        {/* คอลัมน์กลาง: ส่วนหัวของหน้า + คู่มือแนะนำการใช้งาน (Tour) + เนื้อหาเฉพาะหน้า */}
-        <main className="min-w-0 space-y-5 sm:space-y-6">
-          <header className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              {back && (
-                <Link
-                  href={back}
-                  className="btn-soft !px-3"
-                  aria-label="กลับหน้าก่อนหน้า"
-                >
-                  <ArrowLeft aria-hidden />
-                </Link>
+          <div className="flex items-center gap-2">
+            <Link href="/profile" className="btn-soft !px-3 !py-1.5 !text-xs">
+              <UserCog aria-hidden className="size-4" />
+              <span>Edit Profile</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-expanded={mobileMenuOpen}
+              aria-label="เปิดหรือปิดเมนู"
+              className="inline-flex size-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-navy hover:bg-slate-100"
+            >
+              {mobileMenuOpen ? (
+                <X aria-hidden className="size-5" />
+              ) : (
+                <Menu aria-hidden className="size-5" />
               )}
-              <h1 className="min-w-0 truncate text-2xl font-bold sm:text-3xl xl:text-4xl">
-                {title}
-              </h1>
-            </div>
+            </button>
+          </div>
+        </div>
 
-            {/* ปุ่ม/โมดอลแนะนำการใช้งานแบบโต้ตอบ สามารถเปิดดูซ้ำได้ทุกหน้า */}
-            <Tour role={role} />
-          </header>
+        <nav
+          aria-label="เมนูหลักบนมือถือ"
+          className="flex gap-1.5 overflow-x-auto border-t border-slate-100 px-4 py-2"
+        >
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive =
+              item.href === "/caregiver/ai"
+                ? pathname === "/caregiver/ai"
+                : item.href === "/caregiver/medications"
+                ? pathname === "/caregiver/medications"
+                : item.href === "/caregiver/dashboard" &&
+                  pathname === "/caregiver/dashboard";
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                  isActive
+                    ? "bg-navy text-white"
+                    : "bg-slate-100 text-navy hover:bg-indigo-soft/70"
+                }`}
+              >
+                <Icon aria-hidden className="size-3.5" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
 
-          {/* เนื้อหาหลักของแต่ละหน้า (เช่น แดชบอร์ด, ฟอร์มบันทึกสุขภาพ, ตารางยา, นัดหมาย) */}
+        {mobileMenuOpen && (
+          <div className="border-t border-slate-200 bg-white p-4">
+            <p className="mb-2 text-xs font-bold text-muted">
+              สมาชิกที่อยู่ในการดูแล ({managedMembers.length})
+            </p>
+            {managedMembers.length > 0 ? (
+              <ul className="space-y-1.5">
+                {managedMembers.map((m) => {
+                  const selected = m.id === activeMemberId;
+                  return (
+                    <li key={m.id}>
+                      <Link
+                        href={`/caregiver/dashboard?member=${m.id}`}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`flex items-center justify-between rounded-xl px-3 py-2 text-sm ${
+                          selected
+                            ? "bg-navy font-bold text-white"
+                            : "bg-slate-50 text-navy hover:bg-indigo-soft/60"
+                        }`}
+                      >
+                        <span>{m.full_name}</span>
+                        {m.relationship && (
+                          <span className="text-xs opacity-80">
+                            ({m.relationship})
+                          </span>
+                        )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="text-xs text-muted">ยังไม่มีสมาชิกในความดูแล</p>
+            )}
+
+            <form action="/auth/signout" method="post" className="mt-4 border-t border-slate-100 pt-3">
+              <button
+                type="submit"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-bold text-danger hover:bg-danger hover:text-white transition"
+              >
+                <LogOut aria-hidden className="size-4" />
+                <span>ออกจากระบบ</span>
+              </button>
+            </form>
+          </div>
+        )}
+      </header>
+
+      <div className="flex w-full min-h-screen flex-col xl:flex-row">
+        <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white p-5 xl:flex xl:flex-col xl:justify-between xl:sticky xl:top-0 xl:h-screen">
+          <div>
+            <Link
+              href="/caregiver/dashboard"
+              className="mb-6 flex items-center gap-3 px-2"
+            >
+              <span className="flex size-10 items-center justify-center rounded-2xl bg-navy text-white">
+                <HeartPulse aria-hidden className="size-5" />
+              </span>
+              <div>
+                <p className="font-bold text-navy">Smart Health Hub</p>
+                <p className="text-xs text-muted">ระบบดูแลสุขภาพ</p>
+              </div>
+            </Link>
+
+            <nav aria-label="เมนูหลัก" className="space-y-1.5">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const isActive =
+                  item.href === "/caregiver/ai"
+                    ? pathname === "/caregiver/ai"
+                    : item.href === "/caregiver/medications"
+                    ? pathname === "/caregiver/medications"
+                    : item.href === "/caregiver/dashboard" &&
+                      pathname === "/caregiver/dashboard";
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold transition ${
+                      isActive
+                        ? "bg-navy text-white shadow-sm"
+                        : "text-navy hover:bg-indigo-soft/60"
+                    }`}
+                  >
+                    <Icon aria-hidden className="size-4" />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="pt-6">
+            <form action="/auth/signout" method="post">
+              <button
+                type="submit"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-2.5 text-sm font-bold text-danger transition hover:bg-danger hover:text-white"
+              >
+                <LogOut aria-hidden className="size-4.5" />
+                <span>ออกจากระบบ</span>
+              </button>
+            </form>
+          </div>
+        </aside>
+
+        <main className="min-w-0 flex-1 space-y-5 p-4 sm:p-6 xl:p-8">
+          <h1 className="text-2xl font-extrabold text-navy sm:text-3xl">
+            {title}
+          </h1>
           {children}
         </main>
 
-        {/* คอลัมน์ขวา (หรือต่อท้ายบนมือถือ): โปรไฟล์, ปฏิทิน, นัดหมาย, รายการยา และปุ่ม Login/Logout */}
-        <Aside sb={sb} userId={user.id} role={role} profile={profile} />
+        <aside className="w-full shrink-0 space-y-5 border-t border-slate-200 bg-white p-4 sm:p-6 xl:w-80 xl:border-l xl:border-t-0 xl:sticky xl:top-0 xl:h-screen">
+          <div className="card !p-4">
+            <div className="flex items-center gap-3">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-navy font-bold text-white">
+                {profile?.full_name ? profile.full_name[0] : "ผ"}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate font-bold text-navy">
+                  {profile?.full_name || "ผู้ใช้งาน"}
+                </p>
+                <p className="text-xs font-medium text-indigo">
+                  สมาชิกครอบครัว / ผู้ดูแล
+                </p>
+              </div>
+            </div>
+
+            <Link
+              href="/profile"
+              className="btn-soft mt-3.5 w-full justify-center !py-2 !text-xs"
+            >
+              <UserCog aria-hidden className="size-4" />
+              <span>Edit Profile</span>
+            </Link>
+          </div>
+
+          <div className="card !p-4">
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+              <Users aria-hidden className="size-4 text-indigo" />
+              <h2 className="font-bold text-navy">สมาชิกที่อยู่ในการดูแล</h2>
+            </div>
+
+            <div className="mt-3">
+              {managedMembers.length > 0 ? (
+                <ul className="space-y-2">
+                  {managedMembers.map((m) => {
+                    const isSelected = m.id === activeMemberId;
+                    return (
+                      <li key={m.id}>
+                        <Link
+                          href={`/caregiver/dashboard?member=${m.id}`}
+                          className={`flex items-center justify-between rounded-xl px-3 py-2 text-sm transition ${
+                            isSelected
+                              ? "bg-navy font-bold text-white"
+                              : "bg-slate-50 text-navy hover:bg-indigo-soft/60"
+                          }`}
+                        >
+                          <span className="truncate">{m.full_name}</span>
+                          {m.relationship && (
+                            <span
+                              className={`ml-2 shrink-0 text-xs ${
+                                isSelected ? "text-slate-200" : "text-muted"
+                              }`}
+                            >
+                              ({m.relationship})
+                            </span>
+                          )}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted">ยังไม่มีสมาชิกในความดูแล</p>
+              )}
+            </div>
+          </div>
+        </aside>
       </div>
-
-      {/* แถบเมนูล่างสำหรับมือถือ/แท็บเล็ต */}
-      <BottomBar role={role} />
-
-      {/* ปุ่มขอความช่วยเหลือฉุกเฉิน (SOS) แสดงเฉพาะฝั่งผู้สูงอายุ */}
-      {role === "elder" && <SosButton />}
     </div>
   );
 }
