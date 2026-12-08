@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import {
   Bell,
   Camera,
@@ -16,6 +17,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import Shell from "@/components/Shell";
+import { supabaseBrowser } from "@/lib/supabase/client";
 
 type MedicationItem = {
   id: string;
@@ -24,6 +26,7 @@ type MedicationItem = {
   instructions: string;
   frequencyHours: number;
   startTime: string;
+  timeSlots: string[];
   rawText?: string;
   previewUrl?: string;
 };
@@ -34,14 +37,37 @@ type NotificationSettings = {
   vibrate: boolean;
 };
 
+function buildTimeSlots(startTime: string, frequencyHours: number): string[] {
+  const match = startTime.match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return [startTime];
+
+  const startHour = Number(match[1]);
+  const startMin = Number(match[2]);
+  const step = Math.max(1, Math.min(24, Number(frequencyHours) || 8));
+  const slots: string[] = [];
+
+  for (let h = startHour; h < 24; h += step) {
+    slots.push(
+      `${String(h).padStart(2, "0")}:${String(startMin).padStart(2, "0")}`
+    );
+  }
+
+  return slots.length > 0
+    ? slots
+    : [`${String(startHour).padStart(2, "0")}:${String(startMin).padStart(2, "0")}`];
+}
+
 export default function MedicationPage() {
+  const router = useRouter();
+  const supabase = supabaseBrowser();
+
   const [isScanning, setIsScanning] = useState(false);
   const [previewImg, setPreviewImg] = useState<string | null>(null);
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [toastNotification, setToastNotification] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  // ตัวเลือกการแจ้งเตือนทั้ง 3 แบบ (เปิดไว้เป็น default)
   const [notifSettings, setNotifSettings] = useState<NotificationSettings>({
     popup: true,
     sound: true,
@@ -50,7 +76,6 @@ export default function MedicationPage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Form State
   const [medName, setMedName] = useState("");
   const [dosage, setDosage] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -58,16 +83,98 @@ export default function MedicationPage() {
   const [startTime, setStartTime] = useState("08:00");
   const [rawOcrText, setRawOcrText] = useState("");
 
-  // รายการยาสะสมในเครื่อง
   const [medList, setMedList] = useState<MedicationItem[]>([]);
+
+  const triggerAlarm = useCallback(
+    (message: string) => {
+      setToastNotification(message);
+      setTimeout(() => setToastNotification(null), 8000);
+
+      if (
+        notifSettings.popup &&
+        "Notification" in window &&
+        Notification.permission === "granted"
+      ) {
+        new Notification("🔔 ได้เวลาทานยาแล้ว!", {
+          body: message,
+          icon: "/favicon.ico",
+        });
+      }
+
+      if (
+        notifSettings.vibrate &&
+        "navigator" in window &&
+        "vibrate" in navigator
+      ) {
+        navigator.vibrate([500, 250, 500, 250, 500]);
+      }
+
+      if (notifSettings.sound) {
+        try {
+          const AudioContextClass =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext })
+              .webkitAudioContext;
+          const audioCtx = new AudioContextClass();
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+          gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 1.2);
+        } catch (e) {
+          console.log("Audio play error:", e);
+        }
+      }
+    },
+    [notifSettings]
+  );
+
+  const loadMedications = useCallback(async () => {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+
+    const { data, error } = await supabase
+      .from("medications")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false });
+
+    if (error || !data) return;
+
+    const mapped: MedicationItem[] = data.map((row) => {
+      const slots: string[] = Array.isArray(row.times) ? row.times : [];
+      const fullName = String(row.medicine_name ?? "");
+      const [cleanName, ...restParts] = fullName.split(" — ");
+      const noteText = restParts.join(" — ");
+      const freqMatch = noteText.match(/ทุก\s*(\d+)\s*ชม/);
+
+      return {
+        id: String(row.id),
+        name: cleanName || fullName,
+        dosage: row.dosage ?? "",
+        instructions: noteText,
+        frequencyHours: freqMatch ? Number(freqMatch[1]) : 8,
+        startTime: slots[0] ?? "08:00",
+        timeSlots: slots,
+      };
+    });
+
+    setMedList(mapped);
+  }, [supabase]);
 
   useEffect(() => {
     if (typeof window !== "undefined" && "Notification" in window) {
       setPermissionGranted(Notification.permission === "granted");
     }
-  }, []);
+    loadMedications();
+  }, [loadMedications]);
 
-  // ฟังก์ชันขอสิทธิ์การแจ้งเตือน
   async function requestNotificationPermission() {
     if (!("Notification" in window)) {
       alert("เบราว์เซอร์นี้ไม่รองรับระบบ Notification");
@@ -80,57 +187,6 @@ export default function MedicationPage() {
     }
   }
 
-  // ปล่อยการแจ้งเตือนตามตัวเลือกที่ผู้ใช้ตั้งค่าไว้ (Popup / Sound / Vibrate)
-  function triggerAlarm(message: string) {
-    // 1. Toast UI มุมขวาล่างสำหรับ PC
-    setToastNotification(message);
-    setTimeout(() => setToastNotification(null), 8000);
-
-    // 2. Pop-up Notification (ถ้าระบบอนุญาต และผู้ใช้เปิดสวิตช์ popup)
-    if (
-      notifSettings.popup &&
-      "Notification" in window &&
-      Notification.permission === "granted"
-    ) {
-      new Notification("🔔 ได้เวลาทานยาแล้ว!", {
-        body: message,
-        icon: "/favicon.ico",
-      });
-    }
-
-    // 3. ระบบสั่นบนมือถือ (ถ้าผู้ใช้เปิดสวิตช์ vibrate)
-    if (
-      notifSettings.vibrate &&
-      "navigator" in window &&
-      "vibrate" in navigator
-    ) {
-      navigator.vibrate([500, 250, 500, 250, 500]);
-    }
-
-    // 4. เสียงแจ้งเตือน (ถ้าผู้ใช้เปิดสวิตช์ sound)
-    if (notifSettings.sound) {
-      try {
-        const AudioContextClass =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext })
-            .webkitAudioContext;
-        const audioCtx = new AudioContextClass();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(880, audioCtx.currentTime); // โน้ต A5
-        gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start();
-        osc.stop(audioCtx.currentTime + 1.2);
-      } catch (e) {
-        console.log("Audio play error:", e);
-      }
-    }
-  }
-
-  // ส่งรูปภาพให้ AI สแกนวิเคราะห์ฉลากยา
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -163,39 +219,100 @@ export default function MedicationPage() {
     }
   }
 
-  // บันทึกรายการเตือนกินยา
-  function handleAddMedication(e: React.FormEvent) {
+  async function handleAddMedication(e: React.FormEvent) {
     e.preventDefault();
-    if (!medName.trim()) return;
+    if (!medName.trim() || saving) return;
 
-    const newItem: MedicationItem = {
-      id: `med-${Date.now()}`,
-      name: medName,
-      dosage,
-      instructions,
-      frequencyHours,
-      startTime,
-      rawText: rawOcrText,
-      previewUrl: previewImg ?? undefined,
-    };
+    setSaving(true);
+    const timeSlots = buildTimeSlots(startTime, frequencyHours);
+    const todayStr = new Date().toISOString().slice(0, 10);
 
-    setMedList((prev) => [newItem, ...prev]);
+    const extraInfo = [
+      `ทุก ${frequencyHours} ชม.`,
+      instructions.trim(),
+    ]
+      .filter(Boolean)
+      .join(" · ");
 
-    // ปล่อยแจ้งเตือนตามสไตล์ที่เลือกไว้
-    triggerAlarm(
-      `เพิ่มตารางยา "${medName}" เตือนทุกๆ ${frequencyHours} ชั่วโมง เรียบร้อยแล้ว`
-    );
+    const dbMedicineName = extraInfo
+      ? `${medName.trim()} — ${extraInfo}`
+      : medName.trim();
 
-    // Reset Form
-    setMedName("");
-    setDosage("");
-    setInstructions("");
-    setPreviewImg(null);
-    setRawOcrText("");
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        alert("กรุณาเข้าสู่ระบบก่อนบันทึกตารางยา");
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("medications")
+        .insert({
+          user_id: user.id,
+          medicine_name: dbMedicineName,
+          dosage: dosage.trim() || null,
+          times: timeSlots,
+          start_date: todayStr,
+          is_active: true,
+        })
+        .select("id")
+        .single();
+
+      if (error) {
+        console.error("Error saving medication:", error);
+        alert("เกิดข้อผิดพลาดในการบันทึกยาลงฐานข้อมูล: " + error.message);
+        return;
+      }
+
+      const newItem: MedicationItem = {
+        id: String(data.id),
+        name: medName.trim(),
+        dosage: dosage.trim(),
+        instructions: extraInfo,
+        frequencyHours,
+        startTime,
+        timeSlots,
+        rawText: rawOcrText,
+        previewUrl: previewImg ?? undefined,
+      };
+
+      setMedList((prev) => [newItem, ...prev]);
+
+      triggerAlarm(
+        `เพิ่มตารางยา "${medName.trim()}" เตือนทุกๆ ${frequencyHours} ชั่วโมง เรียบร้อยแล้ว`
+      );
+
+      setMedName("");
+      setDosage("");
+      setInstructions("");
+      setPreviewImg(null);
+      setRawOcrText("");
+
+      router.refresh();
+    } catch (err) {
+      console.error("Unexpected error:", err);
+    } finally {
+      setSaving(false);
+    }
   }
 
-  function handleDeleteMed(id: string) {
+  async function handleDeleteMed(id: string) {
     setMedList((prev) => prev.filter((item) => item.id !== id));
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      await supabase
+        .from("medications")
+        .delete()
+        .eq("id", id)
+        .eq("user_id", user.id);
+      router.refresh();
+    }
   }
 
   function toggleSetting(key: keyof NotificationSettings) {
@@ -204,24 +321,25 @@ export default function MedicationPage() {
 
   return (
     <Shell title="ระบบตั้งเวลาเตือนกินยา & สแกนซองยาด้วย AI">
-      {/* Toast Notification มุมขวาล่างสำหรับ PC */}
       {toastNotification && (
         <div
           role="alert"
-          className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-2xl border border-indigo/20 bg-navy p-4 text-white shadow-2xl animate-bounce"
+          className="fixed bottom-5 right-5 z-50 flex animate-bounce items-center gap-3 rounded-2xl border border-indigo/20 bg-navy p-4 text-white shadow-2xl"
         >
           <div className="flex size-10 items-center justify-center rounded-xl bg-indigo">
             <Volume2 className="size-5 text-white" />
           </div>
           <div>
-            <p className="font-bold text-sm">การแจ้งเตือนเตือนกินยา</p>
+            <p className="text-sm font-bold">การแจ้งเตือนเตือนกินยา</p>
             <p className="text-xs text-slate-200">{toastNotification}</p>
           </div>
         </div>
       )}
 
-      {/* แถบการแจ้งเตือน + ปุ่มตั้งค่า 3 ตัวเลือก */}
-      <div className="rounded-2xl bg-indigo-soft/60 p-4 transition-all">
+      <div
+        id="tour-med-notif-settings"
+        className="rounded-2xl bg-indigo-soft/60 p-4 transition-all"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-indigo text-white">
@@ -264,8 +382,8 @@ export default function MedicationPage() {
               onClick={() => setShowSettings((prev) => !prev)}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
                 showSettings
-                  ? "bg-navy text-white border-navy"
-                  : "bg-white text-navy border-slate-200 hover:bg-slate-100"
+                  ? "border-navy bg-navy text-white"
+                  : "border-slate-200 bg-white text-navy hover:bg-slate-100"
               }`}
             >
               <Settings className="size-4" />
@@ -274,33 +392,40 @@ export default function MedicationPage() {
           </div>
         </div>
 
-        {/* แผงสวิตช์เลือกรูปแบบการแจ้งเตือน 3 ปุ่ม */}
         {showSettings && (
-          <div className="mt-4 border-t border-indigo-soft/80 pt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {/* สวิตช์ 1: Pop-up Notification */}
+          <div className="mt-4 grid grid-cols-1 gap-3 border-t border-indigo-soft/80 pt-4 sm:grid-cols-3">
             <button
               type="button"
               onClick={() => toggleSetting("popup")}
-              className={`flex items-center justify-between rounded-xl p-3 border text-xs font-bold transition ${
+              className={`flex items-center justify-between rounded-xl border p-3 text-xs font-bold transition ${
                 notifSettings.popup
                   ? "border-indigo bg-white text-navy shadow-sm"
                   : "border-slate-200 bg-slate-100/60 text-muted"
               }`}
             >
               <div className="flex items-center gap-2">
-                <Bell className={`size-4 ${notifSettings.popup ? "text-indigo" : "text-muted"}`} />
+                <Bell
+                  className={`size-4 ${
+                    notifSettings.popup ? "text-indigo" : "text-muted"
+                  }`}
+                />
                 <span>การแจ้งเตือน Pop-up</span>
               </div>
-              <span className={`rounded-full px-2 py-0.5 text-[10px] ${notifSettings.popup ? "bg-ok/20 text-ok" : "bg-slate-200 text-muted"}`}>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  notifSettings.popup
+                    ? "bg-ok/20 text-ok"
+                    : "bg-slate-200 text-muted"
+                }`}
+              >
                 {notifSettings.popup ? "เปิด" : "ปิด"}
               </span>
             </button>
 
-            {/* สวิตช์ 2: เสียงแจ้งเตือน */}
             <button
               type="button"
               onClick={() => toggleSetting("sound")}
-              className={`flex items-center justify-between rounded-xl p-3 border text-xs font-bold transition ${
+              className={`flex items-center justify-between rounded-xl border p-3 text-xs font-bold transition ${
                 notifSettings.sound
                   ? "border-indigo bg-white text-navy shadow-sm"
                   : "border-slate-200 bg-slate-100/60 text-muted"
@@ -314,26 +439,41 @@ export default function MedicationPage() {
                 )}
                 <span>เสียงแจ้งเตือน</span>
               </div>
-              <span className={`rounded-full px-2 py-0.5 text-[10px] ${notifSettings.sound ? "bg-ok/20 text-ok" : "bg-slate-200 text-muted"}`}>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  notifSettings.sound
+                    ? "bg-ok/20 text-ok"
+                    : "bg-slate-200 text-muted"
+                }`}
+              >
                 {notifSettings.sound ? "เปิด" : "ปิด"}
               </span>
             </button>
 
-            {/* สวิตช์ 3: การสั่นของอุปกรณ์ */}
             <button
               type="button"
               onClick={() => toggleSetting("vibrate")}
-              className={`flex items-center justify-between rounded-xl p-3 border text-xs font-bold transition ${
+              className={`flex items-center justify-between rounded-xl border p-3 text-xs font-bold transition ${
                 notifSettings.vibrate
                   ? "border-indigo bg-white text-navy shadow-sm"
                   : "border-slate-200 bg-slate-100/60 text-muted"
               }`}
             >
               <div className="flex items-center gap-2">
-                <Smartphone className={`size-4 ${notifSettings.vibrate ? "text-indigo" : "text-muted"}`} />
+                <Smartphone
+                  className={`size-4 ${
+                    notifSettings.vibrate ? "text-indigo" : "text-muted"
+                  }`}
+                />
                 <span>การสั่น (Vibrate)</span>
               </div>
-              <span className={`rounded-full px-2 py-0.5 text-[10px] ${notifSettings.vibrate ? "bg-ok/20 text-ok" : "bg-slate-200 text-muted"}`}>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] ${
+                  notifSettings.vibrate
+                    ? "bg-ok/20 text-ok"
+                    : "bg-slate-200 text-muted"
+                }`}
+              >
                 {notifSettings.vibrate ? "เปิด" : "ปิด"}
               </span>
             </button>
@@ -342,8 +482,7 @@ export default function MedicationPage() {
       </div>
 
       <div className="grid gap-6 xl:grid-cols-2">
-        {/* ฝั่งซ้าย: ถ่ายภาพ/แนบรูป & AI OCR สแกนฉลากยา */}
-        <section className="card space-y-4">
+        <section id="tour-med-ocr" className="card space-y-4">
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
             <Sparkles className="size-5 text-indigo" />
             <h2 className="h2 !mb-0">ถ่ายภาพ / แนบรูปฉลากยาด้วย AI</h2>
@@ -394,17 +533,20 @@ export default function MedicationPage() {
           )}
 
           {rawOcrText && (
-            <div className="rounded-2xl bg-slate-50 p-3.5 text-xs text-muted border border-slate-200">
-              <p className="font-bold text-navy mb-1">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-muted">
+              <p className="mb-1 font-bold text-navy">
                 ข้อความที่ AI สแกนได้จากฉลาก (ไม่บิดเบือนเนื้อหา):
               </p>
-              <p className="italic text-ink font-mono">{rawOcrText}</p>
+              <p className="font-mono italic text-ink">{rawOcrText}</p>
             </div>
           )}
         </section>
 
-        {/* ฝั่งขวา: ฟอร์มป้อน/ตรวจทานข้อมูล + รอบการเตือน */}
-        <form onSubmit={handleAddMedication} className="card space-y-4">
+        <form
+          id="tour-med-form"
+          onSubmit={handleAddMedication}
+          className="card space-y-4"
+        >
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
             <Pill className="size-5 text-indigo" />
             <h2 className="h2 !mb-0">ข้อมูลยาและตั้งเวลาเตือน</h2>
@@ -455,7 +597,9 @@ export default function MedicationPage() {
             >
               <option value={4}>ทุก 4 ชั่วโมง (6 มื้อ/วัน)</option>
               <option value={6}>ทุก 6 ชั่วโมง (4 มื้อ/วัน)</option>
-              <option value={8}>ทุก 8 ชั่วโมง (3 มื้อ/วัน - เช้า/กลางวัน/เย็น)</option>
+              <option value={8}>
+                ทุก 8 ชั่วโมง (3 มื้อ/วัน - เช้า/กลางวัน/เย็น)
+              </option>
               <option value={12}>ทุก 12 ชั่วโมง (2 มื้อ/วัน - เช้า/เย็น)</option>
               <option value={24}>ทุก 24 ชั่วโมง (วันละ 1 ครั้ง)</option>
             </select>
@@ -472,15 +616,18 @@ export default function MedicationPage() {
             />
           </label>
 
-          <button type="submit" className="btn w-full justify-center !py-3">
+          <button
+            type="submit"
+            disabled={saving}
+            className="btn w-full justify-center !py-3 disabled:opacity-60"
+          >
             <Check className="size-5" />
-            <span>บันทึกตารางเตือนกินยา</span>
+            <span>{saving ? "กำลังบันทึก..." : "บันทึกตารางเตือนกินยา"}</span>
           </button>
         </form>
       </div>
 
-      {/* ตารางแสดงรายการยาที่ตั้งเตือนไว้ */}
-      <section className="card">
+      <section id="tour-med-list" className="card">
         <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
           <Clock className="size-5 text-indigo" />
           <h2 className="h2 !mb-0">รายการยาที่ตั้งเตือนไว้ ({medList.length})</h2>
@@ -491,14 +638,14 @@ export default function MedicationPage() {
             {medList.map((item) => (
               <div
                 key={item.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-slate-50 p-4 border border-slate-200"
+                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4"
               >
                 <div className="flex items-start gap-3">
                   {item.previewUrl ? (
                     <img
                       src={item.previewUrl}
                       alt={item.name}
-                      className="size-14 rounded-xl object-cover border border-slate-200"
+                      className="size-14 rounded-xl border border-slate-200 object-cover"
                     />
                   ) : (
                     <div className="flex size-14 items-center justify-center rounded-xl bg-indigo-soft text-indigo">
@@ -506,13 +653,30 @@ export default function MedicationPage() {
                     </div>
                   )}
                   <div>
-                    <h3 className="font-bold text-navy text-base">{item.name}</h3>
+                    <h3 className="text-base font-bold text-navy">{item.name}</h3>
                     <p className="text-xs text-muted">
-                      ทานครั้งละ <span className="font-bold text-navy">{item.dosage}</span> ·
-                      เตือนทุกๆ <span className="font-bold text-indigo">{item.frequencyHours} ชั่วโมง</span> (เริ่ม {item.startTime} น.)
+                      ทานครั้งละ{" "}
+                      <span className="font-bold text-navy">{item.dosage}</span>{" "}
+                      · เตือนทุกๆ{" "}
+                      <span className="font-bold text-indigo">
+                        {item.frequencyHours} ชั่วโมง
+                      </span>{" "}
+                      (เริ่ม {item.startTime} น.)
                     </p>
+                    {item.timeSlots.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {item.timeSlots.map((slot, i) => (
+                          <span
+                            key={i}
+                            className="rounded-md bg-indigo-soft px-2 py-0.5 text-[11px] font-bold text-navy"
+                          >
+                            {slot} น.
+                          </span>
+                        ))}
+                      </div>
+                    )}
                     {item.instructions && (
-                      <p className="mt-1 text-xs text-ink font-medium">
+                      <p className="mt-1 text-xs font-medium text-ink">
                         คำแนะนำ: {item.instructions}
                       </p>
                     )}
@@ -522,7 +686,7 @@ export default function MedicationPage() {
                 <button
                   type="button"
                   onClick={() => handleDeleteMed(item.id)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-danger/30 bg-danger-soft px-3 py-1.5 text-xs font-bold text-danger hover:bg-danger hover:text-white transition"
+                  className="inline-flex items-center gap-1 rounded-xl border border-danger/30 bg-danger-soft px-3 py-1.5 text-xs font-bold text-danger transition hover:bg-danger hover:text-white"
                 >
                   <Trash2 className="size-3.5" />
                   <span>ลบการเตือน</span>

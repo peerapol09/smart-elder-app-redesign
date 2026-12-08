@@ -153,34 +153,37 @@ export default function AiChatPage() {
         </Link>
       </div>
 
-      {/* การ์ดต้อนรับมาสคอตคุณหมีใส่เสื้อหมอ */}
-      <section className="card flex flex-col items-center gap-4 sm:flex-row sm:items-center">
-        <div className="flex size-24 shrink-0 items-center justify-center rounded-3xl bg-indigo-soft/70">
-          <DoctorBearMascot className="size-20" />
-        </div>
-        <div className="text-center sm:text-left">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-soft px-3 py-1 text-xs font-bold text-indigo">
-            <Sparkles aria-hidden className="size-3.5" />
-            <span>ผู้ช่วยพูดคุยเรื่องสุขภาพทั่วไป</span>
+      {/* รวมส่วนแนะนำและคำเตือนให้อยู่ใน id="tour-ai-summary" เพื่อให้ Tutorial ไฮไลต์ */}
+      <div id="tour-ai-summary" className="space-y-4">
+        {/* การ์ดต้อนรับมาสคอตคุณหมีใส่เสื้อหมอ */}
+        <section className="card flex flex-col items-center gap-4 sm:flex-row sm:items-center">
+          <div className="flex size-24 shrink-0 items-center justify-center rounded-3xl bg-indigo-soft/70">
+            <DoctorBearMascot className="size-20" />
           </div>
-          <h2 className="mt-1.5 text-xl font-bold text-navy">
-            คุณหมีหมอ (Dr. Bear Assistant)
-          </h2>
-          <p className="mt-1 text-sm text-muted">
-            ถามคำถามทั่วไปเรื่องโภชนาการ การดูแลผู้สูงอายุ และความเข้าใจเบื้องต้นเกี่ยวกับค่าสุขภาพได้ตลอดเวลา
-          </p>
-        </div>
-      </section>
+          <div className="text-center sm:text-left">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-soft px-3 py-1 text-xs font-bold text-indigo">
+              <Sparkles aria-hidden className="size-3.5" />
+              <span>ผู้ช่วยพูดคุยเรื่องสุขภาพทั่วไป</span>
+            </div>
+            <h2 className="mt-1.5 text-xl font-bold text-navy">
+              คุณหมีหมอ (Dr. Bear Assistant)
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              ถามคำถามทั่วไปเรื่องโภชนาการ การดูแลผู้สูงอายุ และความเข้าใจเบื้องต้นเกี่ยวกับค่าสุขภาพได้ตลอดเวลา
+            </p>
+          </div>
+        </section>
 
-      {/* คำเตือนด้านความปลอดภัยทางการแพทย์ */}
-      <div
-        role="alert"
-        className="flex items-start gap-2.5 rounded-2xl border border-danger/30 bg-danger-soft p-3.5 text-sm font-bold text-danger"
-      >
-        <ShieldAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
-        <span>
-          ข้อควรระวัง: ข้อมูลจากการแชตเป็นคำแนะนำสุขภาพเบื้องต้นเท่านั้น ไม่ใช่การวินิจฉัยโรค และห้ามหยุด งด หรือปรับขนาดยาเองโดยไม่ปรึกษาแพทย์หรือเภสัชกร
-        </span>
+        {/* คำเตือนด้านความปลอดภัยทางการแพทย์ */}
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-2xl border border-danger/30 bg-danger-soft p-3.5 text-sm font-bold text-danger"
+        >
+          <ShieldAlert aria-hidden className="mt-0.5 size-5 shrink-0" />
+          <span>
+            ข้อควรระวัง: ข้อมูลจากการแชตเป็นคำแนะนำสุขภาพเบื้องต้นเท่านั้น ไม่ใช่การวินิจฉัยโรค และห้ามหยุด งด หรือปรับขนาดยาเองโดยไม่ปรึกษาแพทย์หรือเภสัชกร
+          </span>
+        </div>
       </div>
 
       {/* ปุ่มคำถามแนะนำ */}
@@ -194,7 +197,7 @@ export default function AiChatPage() {
               key={item}
               type="button"
               onClick={() => sendPrompt(item)}
-              className="btn-soft !py-1.5 !text-xs text-left"
+              className="btn-soft text-left !py-1.5 !text-xs"
             >
               {item}
             </button>
@@ -202,8 +205,9 @@ export default function AiChatPage() {
         </div>
       </section>
 
-      {/* กล่องข้อความแชต */}
+      {/* กล่องข้อความแชต (ใส่ id="tour-ai-chat") */}
       <section
+        id="tour-ai-chat"
         aria-label="ห้องสนทนากับคุณหมีหมอ"
         className="card flex flex-col gap-4"
       >

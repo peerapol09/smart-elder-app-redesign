@@ -1,294 +1,387 @@
 import Link from "next/link";
-import { revalidatePath } from "next/cache";
 import {
+  AlertCircle,
+  Calendar,
+  CheckCircle2,
+  Clock,
   HeartPulse,
   Pill,
-  CalendarDays,
-  Activity,
-  Droplet,
-  Scale,
-  ChevronRight,
-  ShieldCheck,
 } from "lucide-react";
-import { requireUser } from "@/lib/supabase/server";
-import { checkAbnormal } from "@/lib/health";
 import Shell from "@/components/Shell";
-import { Ring, Stat, Badge } from "@/components/ui";
+import { requireUser } from "@/lib/supabase/server";
 
-// บังคับให้เป็น Dynamic Route เพื่อดึงข้อมูลสุขภาพและคำขอเชื่อมต่อล่าสุดเสมอ
 export const dynamic = "force-dynamic";
 
-// ประเภทข้อมูลเบื้องต้นของรายการบันทึกสุขภาพ
-type HealthRecordRow = {
-  id?: string | number;
-  user_id?: string;
-  systolic: number | null;
-  diastolic: number | null;
-  blood_sugar: number | null;
-  weight: number | null;
-  is_abnormal: boolean | null;
-  recorded_at: string;
-};
-
-// ประเภทข้อมูลคำขอเชื่อมบัญชีจากผู้ดูแล/สมาชิกครอบครัว
-type PendingCaregiverLink = {
+type MedicationRow = {
   id: string;
-  profiles: {
-    full_name: string | null;
-  } | {
-    full_name: string | null;
-  }[] | null;
+  medicine_name: string;
+  dosage: string | null;
+  times: string[] | null;
+  is_active?: boolean | null;
 };
 
-function getRequesterName(profiles: PendingCaregiverLink["profiles"]): string {
-  if (!profiles) return "สมาชิกครอบครัว / ผู้ดูแล";
-  if (Array.isArray(profiles)) {
-    return profiles[0]?.full_name || "สมาชิกครอบครัว / ผู้ดูแล";
-  }
-  return profiles.full_name || "สมาชิกครอบครัว / ผู้ดูแล";
+type AppointmentRow = {
+  id: string;
+  hospital_name: string | null;
+  doctor_name: string | null;
+  appointment_date: string;
+  notes: string | null;
+};
+
+function parseMedRow(row: MedicationRow) {
+  const fullName = row.medicine_name ?? "";
+  const [cleanName, ...rest] = fullName.split(" — ");
+  const extra = rest.join(" — ");
+  return {
+    id: row.id,
+    name: cleanName || fullName,
+    dosage: row.dosage,
+    timeSlots: Array.isArray(row.times) ? row.times : [],
+    extra,
+  };
 }
 
-export default async function Page({
-  searchParams,
-}: {
-  // ใน Next.js 15+ searchParams เป็น Promise จึงต้อง await ก่อนใช้งาน
-  searchParams: Promise<{ sos?: string }>;
-}) {
-  // 1. ตรวจสอบสิทธิ์ผู้ใช้ฝั่ง Server
-  const { sb, user } = await requireUser();
-  const sp = await searchParams;
+function getNextDoseInfo(medications: MedicationRow[]): {
+  medName: string;
+  timeLabel: string;
+  subLabel: string;
+} {
+  const now = new Date();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
-  // 2. ดึงข้อมูลประวัติสุขภาพ คำขอเชื่อมต่อที่รอการตอบรับ และโปรไฟล์ผู้ใช้
-  const [{ data: recentData }, { data: pendingData }, { data: profile }] =
-    await Promise.all([
-      sb
-        .from("health_records")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("recorded_at", { ascending: false })
-        .limit(14),
-      sb
-        .from("caregiver_links")
-        .select("id, profiles!caregiver_links_caregiver_id_fkey(full_name)")
-        .eq("elder_id", user.id)
-        .eq("status", "pending"),
-      sb.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
-    ]);
+  const candidates: {
+    medName: string;
+    slot: string;
+    minutes: number;
+    dosage?: string | null;
+  }[] = [];
 
-  const recent = (recentData ?? []) as HealthRecordRow[];
-  const pending = (pendingData ?? []) as unknown as PendingCaregiverLink[];
-
-  // 3. สรุปค่าสุขภาพล่าสุด และคำนวณสัดส่วน (%) ของรายการที่ค่าปกติ
-  const latestRecord = recent[0];
-  const normalPct =
-    recent.length > 0
-      ? Math.round(
-          (recent.filter((item) => !item.is_abnormal).length / recent.length) *
-            100
-        )
-      : 0;
-
-  // 4. Server Action สำหรับกด "อนุญาต" ให้ผู้ดูแล/สมาชิกครอบครัวเชื่อมต่อบัญชี
-  async function accept(fd: FormData) {
-    "use server";
-    const { sb: actionSb, user: actionUser } = await requireUser();
-    const linkId = fd.get("id");
-
-    if (typeof linkId !== "string" || !linkId.trim()) {
-      return;
+  for (const row of medications) {
+    const med = parseMedRow(row);
+    for (const rawSlot of med.timeSlots) {
+      const match = String(rawSlot).trim().match(/^(\d{1,2}):(\d{2})/);
+      if (!match) continue;
+      const hh = Number(match[1]);
+      const mm = Number(match[2]);
+      if (hh >= 0 && hh < 24 && mm >= 0 && mm < 60) {
+        candidates.push({
+          medName: med.name,
+          slot: `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,
+          minutes: hh * 60 + mm,
+          dosage: med.dosage,
+        });
+      }
     }
-
-    await actionSb
-      .from("caregiver_links")
-      .update({ status: "accepted" })
-      .eq("id", linkId)
-      .eq("elder_id", actionUser.id);
-
-    revalidatePath("/elder/dashboard");
   }
 
-  // 5. ตรวจสอบความผิดปกติเฉพาะจุด (ความดัน และน้ำตาลในเลือด)
-  const bpAbnormal = latestRecord
-    ? checkAbnormal({
-        systolic: latestRecord.systolic ?? undefined,
-        diastolic: latestRecord.diastolic ?? undefined,
-      }).length > 0
-    : false;
+  if (candidates.length === 0) {
+    return {
+      medName: "ยังไม่มีตารางยา",
+      timeLabel: "–",
+      subLabel: "เพิ่มรายการยาเพื่อรับการแจ้งเตือน",
+    };
+  }
 
-  const sugarAbnormal = latestRecord
-    ? checkAbnormal({
-        blood_sugar: latestRecord.blood_sugar ?? undefined,
-      }).length > 0
-    : false;
+  candidates.sort((a, b) => a.minutes - b.minutes);
 
-  // 6. เมนูลัดหลัก ปรับคำให้เป็นกลาง เหมาะสำหรับทุกเพศทุกวัย
-  const menu = [
-    {
-      href: "/elder/record",
-      label: "บันทึกสุขภาพ",
-      sub: "ความดัน น้ำตาล น้ำหนัก",
-      Icon: HeartPulse,
-    },
-    {
-      href: "/elder/medications",
-      label: "ตารางยา/วิตามิน",
-      sub: "รายการยาที่ต้องทานตามเวลา",
-      Icon: Pill,
-    },
-    {
-      href: "/elder/appointments",
-      label: "นัดหมายแพทย์",
-      sub: "วันนัดและสถานที่พบแพทย์",
-      Icon: CalendarDays,
-    },
+  const upcomingToday = candidates.find((c) => c.minutes >= nowMinutes);
+  const target = upcomingToday ?? candidates[0];
+
+  return {
+    medName: target.medName,
+    timeLabel: `${target.slot} น.`,
+    subLabel: upcomingToday
+      ? target.dosage
+        ? `วันนี้ · ครั้งละ ${target.dosage}`
+        : "มื้อถัดไปวันนี้"
+      : `พรุ่งนี้ · ${target.dosage ? `ครั้งละ ${target.dosage}` : "มื้อแรกของวัน"}`,
+  };
+}
+
+function getSpecialMedInfo(medications: MedicationRow[]): {
+  title: string;
+  detail: string;
+} {
+  const specialKeywords = [
+    "ก่อนอาหาร",
+    "ท้องว่าง",
+    "ก่อนนอน",
+    "ฉีด",
+    "พ่น",
+    "พิเศษ",
+    "ระวัง",
   ];
 
+  for (const row of medications) {
+    const med = parseMedRow(row);
+    const text = `${med.name} ${med.dosage ?? ""} ${med.extra}`;
+    if (specialKeywords.some((kw) => text.includes(kw))) {
+      return {
+        title: med.name,
+        detail: med.extra || med.dosage || "ตรวจสอบวิธีทานก่อนมื้ออาหาร",
+      };
+    }
+  }
+
+  return {
+    title: "ไม่มีรายการเฉพาะ",
+    detail: "ตรวจสอบฉลากยาหรือคำแนะนำแพทย์ก่อนทาน",
+  };
+}
+
+export default async function ElderDashboardPage() {
+  const { sb, user } = await requireUser();
+
+  const { data: profile } = await sb
+    .from("profiles")
+    .select("*")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const { data: rawMeds } = await sb
+    .from("medications")
+    .select("*")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false });
+
+  const { data: nextAppt } = await sb
+    .from("appointments")
+    .select("*")
+    .eq("user_id", user.id)
+    .gte("appointment_date", new Date().toISOString())
+    .order("appointment_date", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  const medications = (rawMeds ?? []) as MedicationRow[];
+  const appointment = (nextAppt ?? null) as AppointmentRow | null;
+
+  const totalSlotsCount = medications.reduce(
+    (sum, m) => sum + (Array.isArray(m.times) ? m.times.length : 0),
+    0
+  );
+
+  const nextDose = getNextDoseInfo(medications);
+  const specialMed = getSpecialMedInfo(medications);
+
+  const userName =
+    profile?.full_name || user.user_metadata?.full_name || "คุณผู้ใช้งาน";
+
   return (
-    <Shell title="หน้าหลัก">
-      {/* แจ้งเตือนเมื่อส่ง SOS ขอความช่วยเหลือสำเร็จ */}
-      {sp.sos && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-2xl bg-ok-soft p-4 font-bold text-ok"
-        >
-          ส่งแจ้งเตือนขอความช่วยเหลือไปยังผู้ดูแลและครอบครัวแล้ว
-        </div>
-      )}
-
-      {/* กล่องคำขอเป็นผู้ดูแล/เชื่อมต่อบัญชี รอผู้ใช้งานกดยืนยัน */}
-      {pending.map((reqItem) => (
-        <form
-          key={reqItem.id}
-          action={accept}
-          className="card flex flex-wrap items-center justify-between gap-3 !border-warn !bg-warn-soft/40"
-        >
-          <input type="hidden" name="id" value={reqItem.id} />
-          <span className="text-navy">
-            <b>{getRequesterName(reqItem.profiles)}</b> ขอเชื่อมต่อเพื่อร่วมดูแลสุขภาพของคุณ
+    <Shell title="หน้าหลักผู้สูงอายุ" profile={profile}>
+      <div
+        id="tour-elder-welcome"
+        className="rounded-3xl bg-navy p-6 text-white shadow-xl sm:p-8"
+      >
+        <div className="flex items-center gap-3 text-indigo-soft">
+          <HeartPulse aria-hidden className="size-6 text-indigo-300" />
+          <span className="text-sm font-semibold tracking-wide">
+            Smart Health Hub
           </span>
-          <button type="submit" className="btn">
-            <ShieldCheck aria-hidden className="size-5" />
-            <span>อนุญาต</span>
-          </button>
-        </form>
-      ))}
+        </div>
+        <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
+          สวัสดี, {userName}
+        </h1>
+        <p className="mt-1 text-sm text-slate-300 sm:text-base">
+          ยินดีต้อนรับสู่ระบบติดตามสุขภาพประจำวันและตารางการทานยา
+        </p>
+      </div>
 
-      {/* แบนเนอร์ทักทายหลัก + วงแหวนเปอร์เซ็นต์ค่าปกติ */}
-      <section className="flex items-center justify-between gap-4 rounded-3xl bg-navy p-5 text-white shadow-card sm:p-8">
-        <div className="min-w-0">
-          <p className="text-sm opacity-80 sm:text-base">สวัสดี</p>
-          <h2 className="truncate text-2xl font-bold sm:text-3xl xl:text-4xl">
-            คุณ{profile?.full_name ?? "ผู้ใช้งาน"}
-          </h2>
-          <p className="mt-2 text-sm sm:text-lg">
-            {!latestRecord
-              ? "เริ่มบันทึกสุขภาพวันนี้เพื่อติดตามแนวโน้มได้อย่างต่อเนื่อง"
-              : latestRecord.is_abnormal
-                ? "ค่าล่าสุดพบจุดควรระวัง ควรปฏิบัติตามคำแนะนำของแพทย์"
-                : "ค่าล่าสุดอยู่ในเกณฑ์ปกติ สุขภาพแข็งแรงดี"}
+      <section
+        id="tour-elder-stats"
+        aria-label="สรุปการทานยาและนัดหมาย"
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <div className="card flex flex-col justify-between gap-2 border-l-4 border-l-indigo !p-4">
+          <div className="flex items-center gap-2 text-xs font-bold text-muted">
+            <Clock aria-hidden className="size-4 text-indigo" />
+            <span>มื้อยาถัดไป</span>
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-base font-extrabold text-navy">
+              {nextDose.medName}
+            </p>
+            <p className="text-sm font-bold text-indigo">{nextDose.timeLabel}</p>
+          </div>
+          <p className="truncate text-xs text-muted">{nextDose.subLabel}</p>
+        </div>
+
+        <div className="card flex flex-col justify-between gap-2 border-l-4 border-l-ok !p-4">
+          <div className="flex items-center gap-2 text-xs font-bold text-muted">
+            <CheckCircle2 aria-hidden className="size-4 text-ok" />
+            <span>ทานแล้ววันนี้</span>
+          </div>
+          <div>
+            <p className="text-xl font-extrabold text-navy">
+              {totalSlotsCount > 0 ? `0/${totalSlotsCount} มื้อ` : "0 มื้อ"}
+            </p>
+          </div>
+          <p className="truncate text-xs text-muted">
+            {medications.length > 0
+              ? `ตั้งเตือนไว้ ${medications.length} รายการยา`
+              : "ยังไม่มีรอบเวลาที่ตั้งไว้"}
           </p>
         </div>
 
-        {/* แสดง Ring เฉพาะเมื่อมีข้อมูลอย่างน้อย 1 รายการ */}
-        {latestRecord && (
-          <Ring
-            value={normalPct}
-            label="ค่าปกติ"
-            onDark
-            className="size-24 sm:size-32 xl:size-36"
-          />
-        )}
-      </section>
-
-      {/* สรุป KPI สุขภาพล่าสุด */}
-      <section
-        aria-label="สุขภาพล่าสุด"
-        className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"
-      >
-        <Stat
-          icon={Activity}
-          label="ความดัน"
-          value={
-            latestRecord
-              ? `${latestRecord.systolic ?? "–"}/${latestRecord.diastolic ?? "–"}`
-              : "–"
-          }
-          unit="mmHg"
-          tone={!latestRecord ? "neutral" : bpAbnormal ? "danger" : "ok"}
-          note={
-            latestRecord ? (bpAbnormal ? "ควรระวัง / ผิดปกติ" : "ปกติ") : undefined
-          }
-        />
-
-        <Stat
-          icon={Droplet}
-          label="น้ำตาลในเลือด"
-          value={latestRecord?.blood_sugar ?? "–"}
-          unit="mg/dL"
-          tone={!latestRecord ? "neutral" : sugarAbnormal ? "danger" : "ok"}
-          note={
-            latestRecord
-              ? sugarAbnormal
-                ? "ควรระวัง / ผิดปกติ"
-                : "ปกติ"
-              : undefined
-          }
-        />
-
-        <Stat
-          icon={Scale}
-          label="น้ำหนัก"
-          value={latestRecord?.weight ?? "–"}
-          unit="กก."
-        />
-
-        <div className="card flex flex-col justify-between !p-4 sm:!p-5">
-          <div>
-            <p className="text-sm font-medium text-muted sm:text-base">สถานะสุขภาพ</p>
-            <div className="mt-2">
-              {latestRecord ? (
-                <Badge tone={latestRecord.is_abnormal ? "danger" : "ok"}>
-                  {latestRecord.is_abnormal ? "ควรเฝ้าระวัง" : "สุขภาพดี"}
-                </Badge>
-              ) : (
-                <Badge>ยังไม่มีข้อมูล</Badge>
-              )}
-            </div>
+        <div className="card flex flex-col justify-between gap-2 border-l-4 border-l-warn !p-4">
+          <div className="flex items-center gap-2 text-xs font-bold text-muted">
+            <AlertCircle aria-hidden className="size-4 text-warn" />
+            <span>ยานัดพิเศษ / ก่อนอาหาร</span>
           </div>
-          {latestRecord && (
-            <p className="mt-3 text-sm text-muted">
-              บันทึกเมื่อ{" "}
-              {new Date(latestRecord.recorded_at).toLocaleDateString("th-TH", {
-                dateStyle: "medium",
-                timeZone: "Asia/Bangkok",
-              })}
+          <div className="min-w-0">
+            <p className="truncate text-base font-extrabold text-navy">
+              {specialMed.title}
             </p>
+          </div>
+          <p className="line-clamp-2 text-xs text-muted">{specialMed.detail}</p>
+        </div>
+
+        <div className="card flex flex-col justify-between gap-2 border-l-4 border-l-navy !p-4">
+          <div className="flex items-center gap-2 text-xs font-bold text-muted">
+            <Calendar aria-hidden className="size-4 text-navy" />
+            <span>นัดหมอนัดถัดไป</span>
+          </div>
+          {appointment ? (
+            <div className="min-w-0">
+              <p className="truncate text-sm font-extrabold text-navy">
+                {new Date(appointment.appointment_date).toLocaleDateString(
+                  "th-TH",
+                  {
+                    dateStyle: "medium",
+                    timeZone: "Asia/Bangkok",
+                  }
+                )}
+              </p>
+              <p className="truncate text-xs text-muted">
+                {appointment.hospital_name ||
+                  appointment.doctor_name ||
+                  "นัดหมายพบแพทย์"}
+              </p>
+            </div>
+          ) : (
+            <div>
+              <p className="text-base font-extrabold text-navy">ยังไม่มีวันนัด</p>
+            </div>
           )}
+          <Link
+            href="/elder/appointments"
+            className="text-xs font-bold text-indigo hover:underline"
+          >
+            {appointment ? "ดูรายละเอียดนัดหมาย ➔" : "+ จัดการตารางนัดแพทย์"}
+          </Link>
         </div>
       </section>
 
-      {/* เมนูลัด 3 ช่องหลัก */}
-      <nav aria-label="เมนูลัด" className="grid gap-3 sm:grid-cols-3 sm:gap-4">
-        {menu.map(({ href, label, sub, Icon }) => (
+      <section
+        id="tour-elder-actions"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-3"
+      >
+        <Link
+          href="/elder/record"
+          className="card group flex flex-col items-center justify-center p-6 text-center transition hover:-translate-y-1 hover:border-indigo/40 hover:shadow-lg"
+        >
+          <div className="flex size-14 items-center justify-center rounded-2xl bg-indigo-soft text-indigo transition group-hover:bg-indigo group-hover:text-white">
+            <HeartPulse className="size-7" />
+          </div>
+          <h3 className="mt-4 text-lg font-bold text-navy">บันทึกสุขภาพ</h3>
+          <p className="mt-1 text-xs text-muted">ความดัน น้ำตาล น้ำหนัก</p>
+        </Link>
+
+        <Link
+          href="/caregiver/medications"
+          className="card group flex flex-col items-center justify-center p-6 text-center transition hover:-translate-y-1 hover:border-indigo/40 hover:shadow-lg"
+        >
+          <div className="flex size-14 items-center justify-center rounded-2xl bg-indigo-soft text-indigo transition group-hover:bg-indigo group-hover:text-white">
+            <Pill className="size-7" />
+          </div>
+          <h3 className="mt-4 text-lg font-bold text-navy">ตารางยา/วิตามิน</h3>
+          <p className="mt-1 text-xs text-muted">
+            {medications.length > 0
+              ? `มีตารางยา ${medications.length} รายการ`
+              : "รายการยาที่ต้องทานตามเวลา"}
+          </p>
+        </Link>
+
+        <Link
+          href="/elder/appointments"
+          className="card group flex flex-col items-center justify-center p-6 text-center transition hover:-translate-y-1 hover:border-indigo/40 hover:shadow-lg"
+        >
+          <div className="flex size-14 items-center justify-center rounded-2xl bg-indigo-soft text-indigo transition group-hover:bg-indigo group-hover:text-white">
+            <Calendar className="size-7" />
+          </div>
+          <h3 className="mt-4 text-lg font-bold text-navy">นัดหมายแพทย์</h3>
+          <p className="mt-1 text-xs text-muted">วันนัดและสถานที่พบแพทย์</p>
+        </Link>
+      </section>
+
+      <section id="tour-elder-meds-preview" className="card space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <Pill className="size-5 text-indigo" />
+            <h2 className="h2 !mb-0">รายการยา / วิตามินวันนี้</h2>
+          </div>
           <Link
-            key={href}
-            href={href}
-            className="card flex min-h-[5.5rem] items-center gap-4 transition-all hover:bg-indigo-soft/60 active:scale-[0.99] sm:flex-col sm:justify-center sm:text-center"
+            href="/caregiver/medications"
+            className="text-xs font-bold text-indigo hover:underline"
           >
-            <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-navy text-white sm:size-16">
-              <Icon aria-hidden className="size-7 sm:size-8" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <b className="block text-lg font-bold text-navy sm:text-xl">
-                {label}
-              </b>
-              <span className="text-sm text-muted">{sub}</span>
-            </span>
-            <ChevronRight aria-hidden className="text-muted sm:hidden" />
+            จัดการตารางยา ➔
           </Link>
-        ))}
-      </nav>
+        </div>
+
+        {medications.length > 0 ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {medications.map((row) => {
+              const med = parseMedRow(row);
+              return (
+                <div
+                  key={med.id}
+                  className="flex items-start gap-3 rounded-2xl border border-slate-100 bg-slate-50/80 p-4"
+                >
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-slate-100 bg-white text-indigo shadow-sm">
+                    <Pill className="size-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="truncate font-bold text-navy">{med.name}</h4>
+                    {med.dosage && (
+                      <p className="text-xs text-muted">
+                        ทานครั้งละ: {med.dosage}
+                      </p>
+                    )}
+                    {med.extra && (
+                      <p className="text-xs text-muted">{med.extra}</p>
+                    )}
+                    {med.timeSlots.length > 0 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <Clock className="size-3.5 text-indigo" />
+                        {med.timeSlots.map((t, idx) => (
+                          <span
+                            key={idx}
+                            className="rounded-lg bg-indigo-soft px-2 py-0.5 text-xs font-bold text-navy"
+                          >
+                            {t} น.
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
+            <p className="text-sm font-semibold text-muted">
+              ยังไม่มีการตั้งค่าตารางยาหรือวิตามิน
+            </p>
+            <Link
+              href="/caregiver/medications"
+              className="btn-soft mt-3 inline-flex !py-2 !text-xs"
+            >
+              + เพิ่มตารางเตือนกินยา
+            </Link>
+          </div>
+        )}
+      </section>
     </Shell>
   );
 }

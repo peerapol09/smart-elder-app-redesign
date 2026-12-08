@@ -1,8 +1,9 @@
 "use client";
 
+import AppTour from "@/components/AppTour";
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   AlertTriangle,
@@ -17,6 +18,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { supabaseBrowser } from "@/lib/supabase/client";
 
 type ManagedMember = {
   id: string;
@@ -53,14 +55,34 @@ export default function Shell({
   activeMemberId,
 }: ShellProps) {
   const pathname = usePathname();
+  const router = useRouter();
+  const supabase = supabaseBrowser();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+
+  // บังคับให้ปุ่มโลโก้กลับหน้า /elder/dashboard
+  const homeHref = "/elder/dashboard";
+
+  async function handleLogout() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await supabase.auth.signOut();
+      setMobileMenuOpen(false);
+      router.replace("/login");
+      router.refresh();
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-ink">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur xl:hidden">
         <div className="flex items-center justify-between gap-3 px-4 py-3">
-          <Link href="/caregiver/dashboard" className="flex items-center gap-2.5">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-navy text-white">
+          {/* โลโก้บนมือถือ: กลับหน้า /elder/dashboard */}
+          <Link href={homeHref} className="flex items-center gap-2.5 transition hover:opacity-80">
+            <span className="flex size-9 items-center justify-center rounded-xl bg-navy text-white shadow-sm">
               <HeartPulse aria-hidden className="size-5" />
             </span>
             <span className="font-bold text-navy">Smart Health Hub</span>
@@ -152,27 +174,30 @@ export default function Shell({
               <p className="text-xs text-muted">ยังไม่มีสมาชิกในความดูแล</p>
             )}
 
-            <form action="/auth/signout" method="post" className="mt-4 border-t border-slate-100 pt-3">
+            <div className="mt-4 border-t border-slate-100 pt-3">
               <button
-                type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-bold text-danger hover:bg-danger hover:text-white transition"
+                type="button"
+                onClick={handleLogout}
+                disabled={signingOut}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-danger/30 bg-danger-soft px-3 py-2 text-xs font-bold text-danger transition hover:bg-danger hover:text-white disabled:opacity-60"
               >
                 <LogOut aria-hidden className="size-4" />
-                <span>ออกจากระบบ</span>
+                <span>{signingOut ? "กำลังออกจากระบบ..." : "ออกจากระบบ"}</span>
               </button>
-            </form>
+            </div>
           </div>
         )}
       </header>
 
-      <div className="flex w-full min-h-screen flex-col xl:flex-row">
-        <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white p-5 xl:flex xl:flex-col xl:justify-between xl:sticky xl:top-0 xl:h-screen">
+      <div className="flex min-h-screen w-full flex-col xl:flex-row">
+        <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white p-5 xl:sticky xl:top-0 xl:flex xl:h-screen xl:flex-col xl:justify-between">
           <div>
+            {/* โลโก้บนหน้าจอใหญ่: กลับหน้า /elder/dashboard */}
             <Link
-              href="/caregiver/dashboard"
-              className="mb-6 flex items-center gap-3 px-2"
+              href={homeHref}
+              className="mb-6 flex items-center gap-3 px-2 transition hover:opacity-80"
             >
-              <span className="flex size-10 items-center justify-center rounded-2xl bg-navy text-white">
+              <span className="flex size-10 items-center justify-center rounded-2xl bg-navy text-white shadow-sm">
                 <HeartPulse aria-hidden className="size-5" />
               </span>
               <div>
@@ -210,26 +235,29 @@ export default function Shell({
           </div>
 
           <div className="pt-6">
-            <form action="/auth/signout" method="post">
-              <button
-                type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-2.5 text-sm font-bold text-danger transition hover:bg-danger hover:text-white"
-              >
-                <LogOut aria-hidden className="size-4.5" />
-                <span>ออกจากระบบ</span>
-              </button>
-            </form>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={signingOut}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-2.5 text-sm font-bold text-danger transition hover:bg-danger hover:text-white disabled:opacity-60"
+            >
+              <LogOut aria-hidden className="size-4.5" />
+              <span>{signingOut ? "กำลังออกจากระบบ..." : "ออกจากระบบ"}</span>
+            </button>
           </div>
         </aside>
 
         <main className="min-w-0 flex-1 space-y-5 p-4 sm:p-6 xl:p-8">
-          <h1 className="text-2xl font-extrabold text-navy sm:text-3xl">
-            {title}
-          </h1>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-2xl font-extrabold text-navy sm:text-3xl">
+              {title}
+            </h1>
+            <AppTour />
+          </div>
           {children}
         </main>
 
-        <aside className="w-full shrink-0 space-y-5 border-t border-slate-200 bg-white p-4 sm:p-6 xl:w-80 xl:border-l xl:border-t-0 xl:sticky xl:top-0 xl:h-screen">
+        <aside className="w-full shrink-0 space-y-5 border-t border-slate-200 bg-white p-4 sm:p-6 xl:sticky xl:top-0 xl:h-screen xl:w-80 xl:border-l xl:border-t-0">
           <div className="card !p-4">
             <div className="flex items-center gap-3">
               <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-navy font-bold text-white">

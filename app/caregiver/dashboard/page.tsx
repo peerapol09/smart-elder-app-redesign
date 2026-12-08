@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import {
@@ -16,8 +17,6 @@ import EditMemberModal from "@/components/EditMemberModal";
 import { Ring, Stat } from "@/components/ui";
 import { checkAbnormal } from "@/lib/health";
 import { requireUser } from "@/lib/supabase/server";
-import Link from "next/link";
-
 
 export const dynamic = "force-dynamic";
 
@@ -370,7 +369,10 @@ export default async function Page({
       activeMemberId={activeMember?.id}
     >
       {/* แถบสถานะสมาชิกที่กำลังดูแล + ปุ่มแก้ไขข้อมูลที่เคยกรอก */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-indigo-soft/40 px-4 py-3">
+      <div
+        id="tour-member-bar"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-indigo-soft/40 px-4 py-3"
+      >
         <div className="text-sm">
           <span className="font-bold text-navy">กำลังดูแล: </span>
           <span className="font-semibold text-indigo">
@@ -383,7 +385,8 @@ export default async function Page({
       </div>
 
       {/* กล่องรายชื่อสมาชิกที่อยู่ในการดูแล + ปุ่มลบข้อมูล */}
-      <section id="managed-list" className="card scroll-mt-4">
+      <section id="tour-managed-list" className="card scroll-mt-4">
+        <div id="managed-list" className="scroll-mt-4" />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Users aria-hidden className="size-5 text-indigo" />
@@ -414,7 +417,9 @@ export default async function Page({
                     <Link
                       href={`?member=${member.id}`}
                       className={`font-bold ${
-                        isSelected ? "text-indigo underline" : "text-navy hover:text-indigo"
+                        isSelected
+                          ? "text-indigo underline"
+                          : "text-navy hover:text-indigo"
                       }`}
                     >
                       {member.full_name}
@@ -435,7 +440,11 @@ export default async function Page({
                   <div className="flex items-center gap-2">
                     <Link
                       href={`?member=${member.id}`}
-                      className={isSelected ? "btn !py-1.5 !text-xs" : "btn-soft !py-1.5 !text-xs"}
+                      className={
+                        isSelected
+                          ? "btn !py-1.5 !text-xs"
+                          : "btn-soft !py-1.5 !text-xs"
+                      }
                     >
                       {isSelected ? "กำลังดูอยู่" : "ดูข้อมูล"}
                     </Link>
@@ -488,13 +497,17 @@ export default async function Page({
             <div className="flex flex-wrap gap-2">
               {bmiNumber !== null && (
                 <div className="rounded-2xl bg-indigo-soft/70 px-4 py-2 text-right">
-                  <span className="block text-xs text-muted">BMI ประเมินล่าสุด</span>
+                  <span className="block text-xs text-muted">
+                    BMI ประเมินล่าสุด
+                  </span>
                   <span className="text-lg font-bold text-navy">{bmiNumber}</span>
                 </div>
               )}
               {bmrValue !== null && (
                 <div className="rounded-2xl bg-indigo-soft/70 px-4 py-2 text-right">
-                  <span className="block text-xs text-muted">BMR ประเมินเบื้องต้น</span>
+                  <span className="block text-xs text-muted">
+                    BMR ประเมินเบื้องต้น
+                  </span>
                   <span className="text-lg font-bold text-navy">
                     {bmrValue} kcal
                   </span>
@@ -504,6 +517,7 @@ export default async function Page({
           </section>
 
           <section
+            id="tour-stats"
             aria-label="สรุปสุขภาพล่าสุด"
             className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"
           >
@@ -518,7 +532,11 @@ export default async function Page({
               unit="mmHg"
               tone={!latest ? "neutral" : bpAbnormal ? "danger" : "ok"}
               note={
-                latest ? (bpAbnormal ? "ควรระวัง / ผิดปกติ" : "ปกติ") : undefined
+                latest
+                  ? bpAbnormal
+                    ? "ควรระวัง / ผิดปกติ"
+                    : "ปกติ"
+                  : undefined
               }
             />
             <Stat
@@ -659,11 +677,11 @@ export default async function Page({
       )}
 
       <form
-        id="add-member"
+        id="tour-add-member"
         action={addMemberDirectly}
         className="card grid scroll-mt-4 gap-4 sm:grid-cols-2 xl:max-w-3xl"
       >
-        <div className="sm:col-span-2">
+        <div id="add-member" className="scroll-mt-4 sm:col-span-2">
           <h2 className="h2">เพิ่มผู้ป่วย / ผู้สูงอายุ / สมาชิกครอบครัว</h2>
           <p className="text-sm text-muted">
             กรอกข้อมูลส่วนตัวและค่าวัดสุขภาพแรกเริ่ม เพื่อบันทึกลงฐานข้อมูลโดยตรง
@@ -737,7 +755,9 @@ export default async function Page({
         </label>
 
         <div className="sm:col-span-2 border-t border-indigo-soft pt-2">
-          <h3 className="font-bold text-indigo">บันทึกค่าวัดสุขภาพเริ่มต้น (ถ้ามี)</h3>
+          <h3 className="font-bold text-indigo">
+            บันทึกค่าวัดสุขภาพเริ่มต้น (ถ้ามี)
+          </h3>
           <p className="text-xs text-muted">
             ค่าวัดที่กรอกจะถูกนำไปแสดงในการ์ดสุขภาพและคำนวณ BMI/BMR ทันที
           </p>
