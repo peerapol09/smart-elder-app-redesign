@@ -176,7 +176,7 @@ export default async function ElderDashboardPage() {
     profile?.full_name || user.user_metadata?.full_name || "คุณผู้ใช้งาน";
 
   return (
-    <Shell title="หน้าหลักผู้สูงอายุ" profile={profile}>
+    <Shell title="หน้าหลัก" profile={profile}>
       {/* แบนเนอร์ต้อนรับ (เป้าหมาย Tour #tour-elder-welcome) */}
       <div
         id="tour-elder-welcome"
