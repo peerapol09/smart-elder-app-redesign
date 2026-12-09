@@ -20,15 +20,17 @@ import {
 } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
+// โครงสร้างข้อมูลสมาชิกผู้สูงอายุที่ผู้ดูแลรับผิดชอบ
 type ManagedMember = {
   id: string;
   full_name: string;
   relationship?: string | null;
 };
 
+// Props ที่รับเข้ามาครอบแต่ละหน้า
 type ShellProps = {
   title: string;
-  back?: string;
+  back?: string; // เผื่อใช้กำหนดเส้นทางย้อนกลับในอนาคต
   children: React.ReactNode;
   profile?: {
     full_name?: string | null;
@@ -38,6 +40,7 @@ type ShellProps = {
   activeMemberId?: string;
 };
 
+// รายการเมนูหลักของระบบ
 const NAV_ITEMS = [
   { href: "/caregiver/dashboard", label: "ภาพรวม", icon: Activity },
   { href: "/caregiver/dashboard#trends", label: "แนวโน้ม", icon: BarChart3 },
@@ -57,12 +60,15 @@ export default function Shell({
   const pathname = usePathname();
   const router = useRouter();
   const supabase = supabaseBrowser();
+
+  // สถานะเปิด-ปิดเมนู drawer บนมือถือ และสถานะกำลังออกจากระบบ
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
-  // บังคับให้ปุ่มโลโก้กลับหน้า /elder/dashboard
+  // กำหนดให้โลโก้ชี้กลับหน้าหลักของผู้สูงอายุ (/elder/dashboard) เสมอ
   const homeHref = "/elder/dashboard";
 
+  // ออกจากระบบฝั่ง Client เพื่อล้าง session แล้วพาไปหน้า /login
   async function handleLogout() {
     if (signingOut) return;
     setSigningOut(true);
@@ -78,14 +84,18 @@ export default function Shell({
 
   return (
     <div className="min-h-screen bg-slate-50 text-ink">
+      {/* ==================== ส่วน Header & เมนูบนมือถือ (< xl) ==================== */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur xl:hidden">
         <div className="flex items-center justify-between gap-3 px-4 py-3">
-          {/* โลโก้บนมือถือ: กลับหน้า /elder/dashboard */}
-          <Link href={homeHref} className="flex items-center gap-2.5 transition hover:opacity-80">
+          {/* โลโก้ซ้ายบน: กดแล้วกลับไปหน้า /elder/dashboard */}
+          <Link
+            href={homeHref}
+            className="flex items-center gap-2.5 transition hover:opacity-80"
+          >
             <span className="flex size-9 items-center justify-center rounded-xl bg-navy text-white shadow-sm">
               <HeartPulse aria-hidden className="size-5" />
             </span>
-            <span className="font-bold text-navy">Smart Health Hub</span>
+            <span className="font-bold text-navy">Smart Elder Care</span>
           </Link>
 
           <div className="flex items-center gap-2">
@@ -109,12 +119,14 @@ export default function Shell({
           </div>
         </div>
 
+        {/* แถบเมนูแนวนอนบนมือถือ */}
         <nav
           aria-label="เมนูหลักบนมือถือ"
           className="flex gap-1.5 overflow-x-auto border-t border-slate-100 px-4 py-2"
         >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
+            // เช็กเส้นทาง active แบบเจาะจงเพื่อไม่ให้ไฮไลต์ซ้อนกับ anchor (#)
             const isActive =
               item.href === "/caregiver/ai"
                 ? pathname === "/caregiver/ai"
@@ -122,6 +134,7 @@ export default function Shell({
                 ? pathname === "/caregiver/medications"
                 : item.href === "/caregiver/dashboard" &&
                   pathname === "/caregiver/dashboard";
+
             return (
               <Link
                 key={item.href}
@@ -139,6 +152,7 @@ export default function Shell({
           })}
         </nav>
 
+        {/* เมนูย่อยที่พับเปิด-ปิดได้บนมือถือ: รายชื่อสมาชิก + ปุ่มออกจากระบบ */}
         {mobileMenuOpen && (
           <div className="border-t border-slate-200 bg-white p-4">
             <p className="mb-2 text-xs font-bold text-muted">
@@ -189,10 +203,12 @@ export default function Shell({
         )}
       </header>
 
+      {/* ==================== โครงสร้างหลักแบบ 3 คอลัมน์บนหน้าจอใหญ่ (xl) ==================== */}
       <div className="flex min-h-screen w-full flex-col xl:flex-row">
+        {/* คอลัมน์ซ้าย: Sidebar เมนูหลัก + โลโก้ + ปุ่มออกจากระบบ */}
         <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white p-5 xl:sticky xl:top-0 xl:flex xl:h-screen xl:flex-col xl:justify-between">
           <div>
-            {/* โลโก้บนหน้าจอใหญ่: กลับหน้า /elder/dashboard */}
+            {/* โลโก้ซ้ายบน: กดแล้วกลับไปหน้า /elder/dashboard */}
             <Link
               href={homeHref}
               className="mb-6 flex items-center gap-3 px-2 transition hover:opacity-80"
@@ -201,7 +217,7 @@ export default function Shell({
                 <HeartPulse aria-hidden className="size-5" />
               </span>
               <div>
-                <p className="font-bold text-navy">Smart Health Hub</p>
+                <p className="font-bold text-navy">Smart Elder Care</p>
                 <p className="text-xs text-muted">ระบบดูแลสุขภาพ</p>
               </div>
             </Link>
@@ -216,6 +232,7 @@ export default function Shell({
                     ? pathname === "/caregiver/medications"
                     : item.href === "/caregiver/dashboard" &&
                       pathname === "/caregiver/dashboard";
+
                 return (
                   <Link
                     key={item.href}
@@ -247,6 +264,7 @@ export default function Shell({
           </div>
         </aside>
 
+        {/* คอลัมน์กลาง: พื้นที่เนื้อหาหลักของแต่ละหน้า + ปุ่มคู่มือ Tour */}
         <main className="min-w-0 flex-1 space-y-5 p-4 sm:p-6 xl:p-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h1 className="text-2xl font-extrabold text-navy sm:text-3xl">
@@ -257,6 +275,7 @@ export default function Shell({
           {children}
         </main>
 
+        {/* คอลัมน์ขวา: โปรไฟล์ผู้ใช้งาน + รายชื่อสมาชิกในความดูแล */}
         <aside className="w-full shrink-0 space-y-5 border-t border-slate-200 bg-white p-4 sm:p-6 xl:sticky xl:top-0 xl:h-screen xl:w-80 xl:border-l xl:border-t-0">
           <div className="card !p-4">
             <div className="flex items-center gap-3">

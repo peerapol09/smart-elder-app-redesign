@@ -19,6 +19,7 @@ import {
 import Shell from "@/components/Shell";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
+// รูปแบบข้อมูลยาสำหรับแสดงผลบนหน้าจอ
 type MedicationItem = {
   id: string;
   name: string;
@@ -31,12 +32,14 @@ type MedicationItem = {
   previewUrl?: string;
 };
 
+// รูปแบบการตั้งค่าการแจ้งเตือน 3 รูปแบบ
 type NotificationSettings = {
   popup: boolean;
   sound: boolean;
   vibrate: boolean;
 };
 
+// คำนวณรอบเวลา (HH:mm) ใน 1 วันจากเวลาเริ่มมื้อแรก และความถี่ทุกกี่ชั่วโมง
 function buildTimeSlots(startTime: string, frequencyHours: number): string[] {
   const match = startTime.match(/^(\d{1,2}):(\d{2})$/);
   if (!match) return [startTime];
@@ -61,6 +64,7 @@ export default function MedicationPage() {
   const router = useRouter();
   const supabase = supabaseBrowser();
 
+  // สถานะการสแกนรูป, สิทธิ์แจ้งเตือน, Toast และแผงตั้งค่า
   const [isScanning, setIsScanning] = useState(false);
   const [previewImg, setPreviewImg] = useState<string | null>(null);
   const [permissionGranted, setPermissionGranted] = useState(false);
@@ -68,6 +72,7 @@ export default function MedicationPage() {
   const [showSettings, setShowSettings] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  // ค่าเริ่มต้นเปิดการแจ้งเตือนทั้ง 3 แบบ
   const [notifSettings, setNotifSettings] = useState<NotificationSettings>({
     popup: true,
     sound: true,
@@ -76,6 +81,7 @@ export default function MedicationPage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // State ของฟอร์มข้อมูลยา
   const [medName, setMedName] = useState("");
   const [dosage, setDosage] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -83,8 +89,10 @@ export default function MedicationPage() {
   const [startTime, setStartTime] = useState("08:00");
   const [rawOcrText, setRawOcrText] = useState("");
 
+  // รายการยาที่โหลดมาจากฐานข้อมูล
   const [medList, setMedList] = useState<MedicationItem[]>([]);
 
+  // เรียกการแจ้งเตือนตามสวิตช์ที่เปิดอยู่ (Toast + Pop-up + Vibrate + Web Audio)
   const triggerAlarm = useCallback(
     (message: string) => {
       setToastNotification(message);
@@ -133,6 +141,7 @@ export default function MedicationPage() {
     [notifSettings]
   );
 
+  // ดึงรายการยาจากตาราง medications (ใช้คอลัมน์ medicine_name และ times ตาม Schema)
   const loadMedications = useCallback(async () => {
     const {
       data: { user },
@@ -150,6 +159,7 @@ export default function MedicationPage() {
     const mapped: MedicationItem[] = data.map((row) => {
       const slots: string[] = Array.isArray(row.times) ? row.times : [];
       const fullName = String(row.medicine_name ?? "");
+      // แยกชื่อยาหลักออกจากข้อมูลเสริมที่คั่นด้วย " — "
       const [cleanName, ...restParts] = fullName.split(" — ");
       const noteText = restParts.join(" — ");
       const freqMatch = noteText.match(/ทุก\s*(\d+)\s*ชม/);
@@ -168,6 +178,7 @@ export default function MedicationPage() {
     setMedList(mapped);
   }, [supabase]);
 
+  // ตรวจสอบสิทธิ์ Notification และโหลดรายการยาเมื่อเข้าหน้า
   useEffect(() => {
     if (typeof window !== "undefined" && "Notification" in window) {
       setPermissionGranted(Notification.permission === "granted");
@@ -175,6 +186,7 @@ export default function MedicationPage() {
     loadMedications();
   }, [loadMedications]);
 
+  // ขอสิทธิ์แสดง Pop-up Notification จากเบราว์เซอร์
   async function requestNotificationPermission() {
     if (!("Notification" in window)) {
       alert("เบราว์เซอร์นี้ไม่รองรับระบบ Notification");
@@ -187,6 +199,7 @@ export default function MedicationPage() {
     }
   }
 
+  // ส่งรูปซองยาไปยัง API Route เพื่อสแกนและเติมข้อมูลลงฟอร์มอัตโนมัติ
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -219,6 +232,7 @@ export default function MedicationPage() {
     }
   }
 
+  // บันทึกรายการยาลงตาราง medications ใน Supabase แล้วรีเฟรชหน้าให้ Dashboard อัปเดต
   async function handleAddMedication(e: React.FormEvent) {
     e.preventDefault();
     if (!medName.trim() || saving) return;
@@ -227,10 +241,7 @@ export default function MedicationPage() {
     const timeSlots = buildTimeSlots(startTime, frequencyHours);
     const todayStr = new Date().toISOString().slice(0, 10);
 
-    const extraInfo = [
-      `ทุก ${frequencyHours} ชม.`,
-      instructions.trim(),
-    ]
+    const extraInfo = [`ทุก ${frequencyHours} ชม.`, instructions.trim()]
       .filter(Boolean)
       .join(" · ");
 
@@ -285,6 +296,7 @@ export default function MedicationPage() {
         `เพิ่มตารางยา "${medName.trim()}" เตือนทุกๆ ${frequencyHours} ชั่วโมง เรียบร้อยแล้ว`
       );
 
+      // ล้างค่าในฟอร์มหลังบันทึกสำเร็จ
       setMedName("");
       setDosage("");
       setInstructions("");
@@ -299,6 +311,7 @@ export default function MedicationPage() {
     }
   }
 
+  // ลบรายการยาออกจาก State และจาก Supabase
   async function handleDeleteMed(id: string) {
     setMedList((prev) => prev.filter((item) => item.id !== id));
 
@@ -315,12 +328,14 @@ export default function MedicationPage() {
     }
   }
 
+  // สลับเปิด-ปิดตัวเลือกการแจ้งเตือนแต่ละแบบ
   function toggleSetting(key: keyof NotificationSettings) {
     setNotifSettings((prev) => ({ ...prev, [key]: !prev[key] }));
   }
 
   return (
     <Shell title="ระบบตั้งเวลาเตือนกินยา & สแกนซองยาด้วย AI">
+      {/* แจ้งเตือนแบบลอยมุมขวาล่าง */}
       {toastNotification && (
         <div
           role="alert"
@@ -336,6 +351,7 @@ export default function MedicationPage() {
         </div>
       )}
 
+      {/* แถบตั้งค่ารูปแบบการแจ้งเตือน (เป้าหมาย Tour #tour-med-notif-settings) */}
       <div
         id="tour-med-notif-settings"
         className="rounded-2xl bg-indigo-soft/60 p-4 transition-all"
@@ -481,7 +497,9 @@ export default function MedicationPage() {
         )}
       </div>
 
+      {/* คอลัมน์ซ้าย-ขวา: สแกนซองยา AI + ฟอร์มตั้งเวลาเตือน */}
       <div className="grid gap-6 xl:grid-cols-2">
+        {/* ส่วนสแกนซองยาด้วย AI (เป้าหมาย Tour #tour-med-ocr) */}
         <section id="tour-med-ocr" className="card space-y-4">
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
             <Sparkles className="size-5 text-indigo" />
@@ -542,6 +560,7 @@ export default function MedicationPage() {
           )}
         </section>
 
+        {/* ฟอร์มกรอกและบันทึกตารางยา (เป้าหมาย Tour #tour-med-form) */}
         <form
           id="tour-med-form"
           onSubmit={handleAddMedication}
@@ -627,6 +646,7 @@ export default function MedicationPage() {
         </form>
       </div>
 
+      {/* รายการยาที่ตั้งเตือนไว้ (เป้าหมาย Tour #tour-med-list) */}
       <section id="tour-med-list" className="card">
         <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
           <Clock className="size-5 text-indigo" />

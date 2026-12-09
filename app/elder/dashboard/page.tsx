@@ -10,6 +10,7 @@ import {
 import Shell from "@/components/Shell";
 import { requireUser } from "@/lib/supabase/server";
 
+// บังคับให้เรนเดอร์แบบ dynamic เพื่อแสดงข้อมูลยาและนัดหมายล่าสุดเสมอ
 export const dynamic = "force-dynamic";
 
 type MedicationRow = {
@@ -28,6 +29,7 @@ type AppointmentRow = {
   notes: string | null;
 };
 
+// แยกชื่อยาหลักกับรายละเอียดเสริมออกจาก medicine_name
 function parseMedRow(row: MedicationRow) {
   const fullName = row.medicine_name ?? "";
   const [cleanName, ...rest] = fullName.split(" — ");
@@ -41,6 +43,7 @@ function parseMedRow(row: MedicationRow) {
   };
 }
 
+// ค้นหามื้อยาถัดไปจากเวลาปัจจุบัน (หากเลยมื้อสุดท้ายของวันนี้แล้ว จะชี้ไปมื้อแรกของวันถัดไป)
 function getNextDoseInfo(medications: MedicationRow[]): {
   medName: string;
   timeLabel: string;
@@ -98,6 +101,7 @@ function getNextDoseInfo(medications: MedicationRow[]): {
   };
 }
 
+// คัดกรองรายการยาที่มีคำแนะนำหรือเงื่อนไขพิเศษเพื่อแสดงเตือน
 function getSpecialMedInfo(medications: MedicationRow[]): {
   title: string;
   detail: string;
@@ -132,18 +136,21 @@ function getSpecialMedInfo(medications: MedicationRow[]): {
 export default async function ElderDashboardPage() {
   const { sb, user } = await requireUser();
 
+  // ดึงข้อมูลโปรไฟล์ของผู้ใช้ที่ล็อกอินอยู่
   const { data: profile } = await sb
     .from("profiles")
     .select("*")
     .eq("id", user.id)
     .maybeSingle();
 
+  // ดึงรายการยาทั้งหมดของผู้ใช้
   const { data: rawMeds } = await sb
     .from("medications")
     .select("*")
     .eq("user_id", user.id)
     .order("created_at", { ascending: false });
 
+  // ดึงนัดหมายแพทย์ที่กำลังจะมาถึงลำดับถัดไป
   const { data: nextAppt } = await sb
     .from("appointments")
     .select("*")
@@ -156,6 +163,7 @@ export default async function ElderDashboardPage() {
   const medications = (rawMeds ?? []) as MedicationRow[];
   const appointment = (nextAppt ?? null) as AppointmentRow | null;
 
+  // รวมจำนวนมื้อย่อยทั้งหมดในแต่ละวัน
   const totalSlotsCount = medications.reduce(
     (sum, m) => sum + (Array.isArray(m.times) ? m.times.length : 0),
     0
@@ -169,6 +177,7 @@ export default async function ElderDashboardPage() {
 
   return (
     <Shell title="หน้าหลักผู้สูงอายุ" profile={profile}>
+      {/* แบนเนอร์ต้อนรับ (เป้าหมาย Tour #tour-elder-welcome) */}
       <div
         id="tour-elder-welcome"
         className="rounded-3xl bg-navy p-6 text-white shadow-xl sm:p-8"
@@ -176,7 +185,7 @@ export default async function ElderDashboardPage() {
         <div className="flex items-center gap-3 text-indigo-soft">
           <HeartPulse aria-hidden className="size-6 text-indigo-300" />
           <span className="text-sm font-semibold tracking-wide">
-            Smart Health Hub
+            Smart Elder Care
           </span>
         </div>
         <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">
@@ -187,11 +196,13 @@ export default async function ElderDashboardPage() {
         </p>
       </div>
 
+      {/* การ์ดสรุป 4 ช่อง (เป้าหมาย Tour #tour-elder-stats) */}
       <section
         id="tour-elder-stats"
         aria-label="สรุปการทานยาและนัดหมาย"
         className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
       >
+        {/* 1. มื้อยาถัดไป */}
         <div className="card flex flex-col justify-between gap-2 border-l-4 border-l-indigo !p-4">
           <div className="flex items-center gap-2 text-xs font-bold text-muted">
             <Clock aria-hidden className="size-4 text-indigo" />
@@ -206,6 +217,7 @@ export default async function ElderDashboardPage() {
           <p className="truncate text-xs text-muted">{nextDose.subLabel}</p>
         </div>
 
+        {/* 2. สรุปจำนวนมื้อยาวันนี้ */}
         <div className="card flex flex-col justify-between gap-2 border-l-4 border-l-ok !p-4">
           <div className="flex items-center gap-2 text-xs font-bold text-muted">
             <CheckCircle2 aria-hidden className="size-4 text-ok" />
@@ -223,6 +235,7 @@ export default async function ElderDashboardPage() {
           </p>
         </div>
 
+        {/* 3. ยานัดพิเศษ / ก่อนอาหาร */}
         <div className="card flex flex-col justify-between gap-2 border-l-4 border-l-warn !p-4">
           <div className="flex items-center gap-2 text-xs font-bold text-muted">
             <AlertCircle aria-hidden className="size-4 text-warn" />
@@ -236,6 +249,7 @@ export default async function ElderDashboardPage() {
           <p className="line-clamp-2 text-xs text-muted">{specialMed.detail}</p>
         </div>
 
+        {/* 4. นัดหมอนัดถัดไป */}
         <div className="card flex flex-col justify-between gap-2 border-l-4 border-l-navy !p-4">
           <div className="flex items-center gap-2 text-xs font-bold text-muted">
             <Calendar aria-hidden className="size-4 text-navy" />
@@ -272,6 +286,7 @@ export default async function ElderDashboardPage() {
         </div>
       </section>
 
+      {/* ปุ่มเมนูลัดหลัก 3 ปุ่ม (เป้าหมาย Tour #tour-elder-actions) */}
       <section
         id="tour-elder-actions"
         className="grid grid-cols-1 gap-4 sm:grid-cols-3"
@@ -314,6 +329,7 @@ export default async function ElderDashboardPage() {
         </Link>
       </section>
 
+      {/* รายการยาและวิตามินวันนี้ (เป้าหมาย Tour #tour-elder-meds-preview) */}
       <section id="tour-elder-meds-preview" className="card space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">

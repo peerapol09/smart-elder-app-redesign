@@ -5,12 +5,14 @@ import Link from "next/link";
 import { ArrowLeft, Send, ShieldAlert, Sparkles } from "lucide-react";
 import Shell from "@/components/Shell";
 
+// โครงสร้างข้อความแชตระหว่างผู้ใช้งานกับคุณหมีหมอ
 type ChatMessage = {
   id: string;
   sender: "bear" | "user";
   text: string;
 };
 
+// มาสคอตคุณหมีสวมเสื้อกาวน์แพทย์และหูฟัง
 function DoctorBearMascot({ className = "size-16" }: { className?: string }) {
   return (
     <svg
@@ -56,11 +58,10 @@ function DoctorBearMascot({ className = "size-16" }: { className?: string }) {
         stroke="#CBD5E1"
         strokeWidth="2.5"
       />
-      {/* ปกเสื้อหมอ */}
       <polygon points="50,82 60,96 46,102" fill="#E2E8F0" />
       <polygon points="70,82 60,96 74,102" fill="#E2E8F0" />
 
-      {/* หูฟังแพทย์ (Stethoscope) */}
+      {/* หูฟังแพทย์ */}
       <path
         d="M44 84 C44 98, 76 98, 76 84"
         fill="none"
@@ -73,6 +74,7 @@ function DoctorBearMascot({ className = "size-16" }: { className?: string }) {
   );
 }
 
+// คำถามแนะนำให้กดส่งได้ทันที
 const QUICK_PROMPTS = [
   "ผู้สูงอายุความดันสูงควรเลี่ยงอาหารอะไรบ้าง?",
   "ระดับน้ำตาลในเลือดและค่าความดันทั่วไปดูยังไง?",
@@ -80,6 +82,7 @@ const QUICK_PROMPTS = [
   "คำนวณ BMI กับพลังงานพื้นฐาน (BMR) ต่างกันอย่างไร?",
 ];
 
+// สร้างคำตอบสุขภาพเบื้องต้นตามคีย์เวิร์ดของคำถาม
 function buildBearReply(prompt: string): string {
   const q = prompt.toLowerCase();
 
@@ -116,10 +119,11 @@ export default function AiChatPage() {
     {
       id: "welcome-1",
       sender: "bear",
-      text: "สวัสดีครับ! คุณหมีหมอประจำ Smart Health Hub ยินดีให้บริการครับ สอบถามเรื่องการดูแลสุขภาพ อาหารการกิน หรือการอ่านค่าสุขภาพเบื้องต้นได้เลยนะ",
+      text: "สวัสดีครับ! คุณหมีหมอประจำ Smart Elder Care ยินดีให้บริการครับ สอบถามเรื่องการดูแลสุขภาพ อาหารการกิน หรือการอ่านค่าสุขภาพเบื้องต้นได้เลยนะ",
     },
   ]);
 
+  // เพิ่มข้อความผู้ใช้และคำตอบของคุณหมีหมอลงในรายการแชต
   function sendPrompt(rawText: string) {
     const text = rawText.trim();
     if (!text) return;
@@ -153,9 +157,8 @@ export default function AiChatPage() {
         </Link>
       </div>
 
-      {/* รวมส่วนแนะนำและคำเตือนให้อยู่ใน id="tour-ai-summary" เพื่อให้ Tutorial ไฮไลต์ */}
+      {/* ส่วนสรุปผู้ช่วยและคำเตือนความปลอดภัย (เป้าหมาย Tour #tour-ai-summary) */}
       <div id="tour-ai-summary" className="space-y-4">
-        {/* การ์ดต้อนรับมาสคอตคุณหมีใส่เสื้อหมอ */}
         <section className="card flex flex-col items-center gap-4 sm:flex-row sm:items-center">
           <div className="flex size-24 shrink-0 items-center justify-center rounded-3xl bg-indigo-soft/70">
             <DoctorBearMascot className="size-20" />
@@ -174,7 +177,6 @@ export default function AiChatPage() {
           </div>
         </section>
 
-        {/* คำเตือนด้านความปลอดภัยทางการแพทย์ */}
         <div
           role="alert"
           className="flex items-start gap-2.5 rounded-2xl border border-danger/30 bg-danger-soft p-3.5 text-sm font-bold text-danger"
@@ -186,7 +188,7 @@ export default function AiChatPage() {
         </div>
       </div>
 
-      {/* ปุ่มคำถามแนะนำ */}
+      {/* ปุ่มคำถามยอดฮิต */}
       <section className="card !p-4">
         <p className="mb-2.5 text-xs font-bold text-navy">
           คำถามยอดฮิตที่ลองกดถามได้เลย:
@@ -205,7 +207,7 @@ export default function AiChatPage() {
         </div>
       </section>
 
-      {/* กล่องข้อความแชต (ใส่ id="tour-ai-chat") */}
+      {/* กล่องสนทนาและช่องพิมพ์ข้อความ (เป้าหมาย Tour #tour-ai-chat) */}
       <section
         id="tour-ai-chat"
         aria-label="ห้องสนทนากับคุณหมีหมอ"
