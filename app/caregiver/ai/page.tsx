@@ -82,12 +82,79 @@ const QUICK_PROMPTS = [
   "คำนวณ BMI กับพลังงานพื้นฐาน (BMR) ต่างกันอย่างไร?",
 ];
 
+// รายการคีย์เวิร์ดสำหรับคัดกรองว่าคำถามเกี่ยวข้องกับสุขภาพหรือไม่
+const HEALTH_KEYWORDS = [
+  "สุขภาพ",
+  "โรค",
+  "ยา",
+  "หมอ",
+  "แพทย์",
+  "โรงพยาบาล",
+  "ผู้สูงอายุ",
+  "คนแก่",
+  "อาหาร",
+  "กิน",
+  "ดื่ม",
+  "น้ำ",
+  "ออกกำลัง",
+  "นอน",
+  "พักผ่อน",
+  "ปวด",
+  "ไข้",
+  "ไอ",
+  "เวียนหัว",
+  "มึนหัว",
+  "หัวใจ",
+  "ไขมัน",
+  "คอเลสเตอรอล",
+  "ไต",
+  "ตับ",
+  "กระดูก",
+  "ข้อ",
+  "เข่า",
+  "ตา",
+  "หู",
+  "สมอง",
+  "ความจำ",
+  "เครียด",
+  "ซึมเศร้า",
+  "วิตามิน",
+  "แคลเซียม",
+  "โปรตีน",
+  "ผัก",
+  "ผลไม้",
+  "ชีพจร",
+  "ออกซิเจน",
+  "แผล",
+  "ความดัน",
+  "โซเดียม",
+  "เค็ม",
+  "น้ำตาล",
+  "เบาหวาน",
+  "หวาน",
+  "bmi",
+  "bmr",
+  "น้ำหนัก",
+];
+
+// ตรวจสอบว่าข้อความเป็นคำทักทายหรือขอบคุณสั้นๆ หรือไม่
+function isGreetingOrThanks(q: string): boolean {
+  return /^(สวัสดี|หวัดดี|ดีครับ|ดีค่ะ|ขอบคุณ|ขอบใจ|hello|hi|thanks|thank you)[!.\sค่ะครับนะ]*$/i.test(
+    q
+  );
+}
+
+// ตรวจสอบว่าคำถามมีคีย์เวิร์ดด้านสุขภาพหรือไม่
+function isHealthQuestion(q: string): boolean {
+  return HEALTH_KEYWORDS.some((keyword) => q.includes(keyword));
+}
+
 // ฟังก์ชันตรวจสอบและสร้างคำตอบสำรอง (Fallback) โดยรับเฉพาะเรื่องสุขภาพและปฏิเสธเรื่องอื่นอย่างสุภาพ
 function buildFallbackReply(prompt: string): string {
   const q = prompt.toLowerCase().trim();
 
-  // กรณีทักทายทั่วไป
-  if (/^(สวัสดี|หวัดดี|ดีครับ|ดีค่ะ|hello|hi)/.test(q)) {
+  // กรณีทักทายหรือขอบคุณทั่วไป
+  if (isGreetingOrThanks(q)) {
     return "สวัสดีครับ! คุณหมีหมอยินดีให้บริการครับ วันนี้มีคำถามเรื่องสุขภาพ โภชนาการ หรือการดูแลผู้สูงอายุส่วนไหน สอบถามได้เลยนะครับ";
   }
 
@@ -115,57 +182,8 @@ function buildFallbackReply(prompt: string): string {
     );
   }
 
-  // รายการคีย์เวิร์ดสำหรับคัดกรองว่าคำถามเกี่ยวข้องกับสุขภาพหรือไม่
-  const healthKeywords = [
-    "สุขภาพ",
-    "โรค",
-    "ยา",
-    "หมอ",
-    "แพทย์",
-    "โรงพยาบาล",
-    "ผู้สูงอายุ",
-    "คนแก่",
-    "อาหาร",
-    "กิน",
-    "ดื่ม",
-    "น้ำ",
-    "ออกกำลัง",
-    "นอน",
-    "พักผ่อน",
-    "ปวด",
-    "ไข้",
-    "ไอ",
-    "เวียนหัว",
-    "มึนหัว",
-    "หัวใจ",
-    "ไขมัน",
-    "คอเลสเตอรอล",
-    "ไต",
-    "ตับ",
-    "กระดูก",
-    "ข้อ",
-    "เข่า",
-    "ตา",
-    "หู",
-    "สมอง",
-    "ความจำ",
-    "เครียด",
-    "ซึมเศร้า",
-    "วิตามิน",
-    "แคลเซียม",
-    "โปรตีน",
-    "ผัก",
-    "ผลไม้",
-    "ชีพจร",
-    "ออกซิเจน",
-    "แผล",
-  ];
-
-  // ตรวจสอบว่าคำถามมีคีย์เวิร์ดด้านสุขภาพอย่างน้อย 1 คำหรือไม่
-  const isHealthRelated = healthKeywords.some((keyword) => q.includes(keyword));
-
   // หากไม่เกี่ยวกับเรื่องสุขภาพ ให้ปฏิเสธอย่างสุภาพและชวนถามเรื่องสุขภาพแทน
-  if (!isHealthRelated) {
+  if (!isHealthQuestion(q)) {
     return (
       "ขออภัยด้วยนะครับ คุณหมีหมอเป็นผู้ช่วยด้านสุขภาพโดยเฉพาะ จึงไม่สามารถตอบคำถามนอกเหนือจากเรื่องสุขภาพได้ครับ " +
       "หากมีข้อสงสัยเกี่ยวกับการดูแลสุขภาพ โภชนาการ การออกกำลังกาย หรือค่าสุขภาพของผู้สูงอายุ สามารถพิมพ์ถามคุณหมีหมอได้เลยนะครับ"
@@ -193,7 +211,7 @@ export default function AiChatPage() {
     },
   ]);
 
-  // ฟังก์ชันหลักสำหรับส่งคำถามไปยัง API (/api/chat) และอัปเดตหน้าจอแชต
+  // ฟังก์ชันหลักสำหรับส่งคำถามไปยัง API (/api/chat-bot) และอัปเดตหน้าจอแชต
   async function sendPrompt(rawText: string) {
     const text = rawText.trim();
     // ป้องกันการส่งข้อความว่าง หรือส่งซ้ำขณะที่กำลังรอคำตอบเดิมอยู่
@@ -210,11 +228,26 @@ export default function AiChatPage() {
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
     setInput(""); // ล้างช่องพิมพ์ข้อความ
+
+    const normalized = text.toLowerCase();
+    // ประหยัดโทเคนและโควตา API: หากเป็นคำทักทายสั้นๆ หรือคำถามนอกเรื่องที่ชัดเจน ให้ตอบทันทีโดยไม่ยิง API
+    if (isGreetingOrThanks(normalized) || !isHealthQuestion(normalized)) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `b-${Date.now() + 1}`,
+          sender: "bear",
+          text: buildFallbackReply(text),
+        },
+      ]);
+      return;
+    }
+
     setSending(true); // เปิดสถานะกำลังโหลดคำตอบ
 
     try {
-      // เรียก API Route ฝั่ง Server เพื่อคุยกับ Gemini
-      const res = await fetch("/api/chat", {
+      // เรียก API Route ฝั่ง Server ที่ตำแหน่ง app/api/chat-bot/route.ts เพื่อคุยกับ Gemini
+      const res = await fetch("/api/chat-bot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -223,7 +256,17 @@ export default function AiChatPage() {
         }),
       });
 
-      const data = await res.json();
+      // อ่านเป็นข้อความดิบก่อน แล้วค่อยแปลงเป็น JSON เพื่อป้องกัน Error กรณี Server คืนหน้า HTML (เช่น 404/500)
+      const rawTextResponse = await res.text();
+      let data: { reply?: string; error?: string } | null = null;
+      try {
+        data = JSON.parse(rawTextResponse);
+      } catch {
+        data = {
+          error: `การตอบกลับจากเซิร์ฟเวอร์ไม่ใช่รูปแบบ JSON (HTTP ${res.status})`,
+        };
+      }
+
       // เลือกใช้คำตอบจาก Gemini หากสำเร็จ หรือสลับไปใช้คำตอบสำรองหากเกิด Error
       const replyText =
         res.ok && data?.reply
