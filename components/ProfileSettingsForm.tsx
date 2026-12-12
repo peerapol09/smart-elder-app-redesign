@@ -39,6 +39,7 @@ export default function ProfileSettingsForm({
     text: string;
   } | null>(null);
 
+  // ตรวจสอบไฟล์รูปโปรไฟล์เบื้องต้น (ชนิดไฟล์และขนาดไม่เกิน 3 MB)
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -64,6 +65,7 @@ export default function ProfileSettingsForm({
     setProfileMessage(null);
   }
 
+  // บันทึกข้อมูลโปรไฟล์ อัปโหลดรูปลง Storage และ upsert ลงตาราง profiles พร้อม role
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
     if (!fullName.trim()) {
@@ -80,6 +82,7 @@ export default function ProfileSettingsForm({
     try {
       let nextAvatarUrl = avatarUrl;
 
+      // 1. หากมีการเลือกรูปใหม่ ให้อัปโหลดไปยัง bucket "avatars" แล้วดึง public URL
       if (avatarFile) {
         const ext = avatarFile.name.split(".").pop()?.toLowerCase() || "jpg";
         const filePath = `${userId}/avatar-${Date.now()}.${ext}`;
@@ -102,6 +105,7 @@ export default function ProfileSettingsForm({
         nextAvatarUrl = publicUrlData.publicUrl;
       }
 
+      // 2. อัปเดต metadata ใน Supabase Auth
       const { error: authError } = await supabase.auth.updateUser({
         data: {
           full_name: fullName.trim(),
@@ -113,11 +117,22 @@ export default function ProfileSettingsForm({
         throw new Error(authError.message);
       }
 
+      // 3. คงค่า role เดิมหากมีอยู่แล้ว มิฉะนั้นใช้ "caregiver" เพื่อไม่ให้ชน NOT NULL ของคอลัมน์ role
+      const { data: existingProfile } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", userId)
+        .maybeSingle();
+
+      const resolvedRole = existingProfile?.role || "caregiver";
+
+      // 4. บันทึก/อัปเดตแถวข้อมูลในตาราง profiles
       const { error: profileError } = await supabase.from("profiles").upsert(
         {
           id: userId,
           full_name: fullName.trim(),
           avatar_url: nextAvatarUrl,
+          role: resolvedRole,
         },
         { onConflict: "id" }
       );
@@ -146,6 +161,7 @@ export default function ProfileSettingsForm({
     }
   }
 
+  // เปลี่ยนรหัสผ่านของผู้ใช้ปัจจุบันผ่าน Supabase Auth
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
     setPasswordMessage(null);
@@ -205,7 +221,7 @@ export default function ProfileSettingsForm({
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
-          <div className="relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-indigo-soft text-2xl font-bold text-navy border border-slate-200">
+          <div className="relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-indigo-soft text-2xl font-bold text-navy">
             {previewUrl ? (
               <img
                 src={previewUrl}

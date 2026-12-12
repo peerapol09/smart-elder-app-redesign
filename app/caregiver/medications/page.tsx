@@ -1,19 +1,16 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   Bell,
-  Camera,
   Check,
   Clock,
   Pill,
   Settings,
-  Sparkles,
   Smartphone,
   Trash2,
-  Upload,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -29,8 +26,6 @@ type MedicationItem = {
   frequencyHours: number;
   startTime: string;
   timeSlots: string[];
-  rawText?: string;
-  previewUrl?: string;
 };
 
 // รูปแบบการตั้งค่าการแจ้งเตือน 3 รูปแบบ
@@ -39,6 +34,14 @@ type NotificationSettings = {
   sound: boolean;
   vibrate: boolean;
 };
+
+// คำแนะนำวิธีกินยายอดฮิต เพื่อให้กรอกหรือกดเลือกได้ไวขึ้น
+const QUICK_INSTRUCTIONS = [
+  "หลังอาหารเช้าทันที",
+  "หลังอาหารเช้า-เย็น",
+  "ก่อนนอน",
+  "ดื่มน้ำตามมากๆ",
+];
 
 // คำนวณรอบเวลา (HH:mm) ใน 1 วันจากเวลาเริ่มมื้อแรก และความถี่ทุกกี่ชั่วโมง
 function buildTimeSlots(startTime: string, frequencyHours: number): string[] {
@@ -65,12 +68,10 @@ export default function MedicationPage() {
   const router = useRouter();
   const supabase = supabaseBrowser();
 
-  // สถานะการสแกนรูป, สิทธิ์แจ้งเตือน, Toast, ข้อความเตือนสแกน และแผงตั้งค่า
-  const [isScanning, setIsScanning] = useState(false);
-  const [previewImg, setPreviewImg] = useState<string | null>(null);
-  const [scanWarning, setScanWarning] = useState<string | null>(null);
+  // สถานะสิทธิ์แจ้งเตือน, Toast, ข้อความแจ้งเตือน/ข้อผิดพลาด, แผงตั้งค่า และสถานะกำลังบันทึก
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [toastNotification, setToastNotification] = useState<string | null>(null);
+  const [formWarning, setFormWarning] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -81,15 +82,12 @@ export default function MedicationPage() {
     vibrate: true,
   });
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // State ของฟอร์มข้อมูลยา
+  // State ของฟอร์มข้อมูลยา (กรอกด้วยตนเอง)
   const [medName, setMedName] = useState("");
   const [dosage, setDosage] = useState("");
   const [instructions, setInstructions] = useState("");
   const [frequencyHours, setFrequencyHours] = useState(8);
   const [startTime, setStartTime] = useState("08:00");
-  const [rawOcrText, setRawOcrText] = useState("");
 
   // รายการยาที่โหลดมาจากฐานข้อมูล
   const [medList, setMedList] = useState<MedicationItem[]>([]);
@@ -202,64 +200,14 @@ export default function MedicationPage() {
     }
   }
 
-  // ส่งรูปซองยาไปยัง API Route เพื่อสแกนและเติมข้อมูลลงฟอร์มอัตโนมัติ
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const url = URL.createObjectURL(file);
-    setPreviewImg(url);
-    setScanWarning(null);
-    setIsScanning(true);
-
-    const formData = new FormData();
-    formData.append("file", file);
-
-    try {
-      const res = await fetch("/api/scan-medication", {
-        method: "POST",
-        body: formData,
-      });
-      const result = await res.json();
-
-      if (!res.ok || !result.success || !result.data) {
-        setMedName("");
-        setDosage("");
-        setInstructions("");
-        setRawOcrText("");
-        setScanWarning(
-          result.error || "ไม่สามารถวิเคราะห์รูปภาพได้ กรุณาลองใหม่อีกครั้ง"
-        );
-        return;
-      }
-
-      if (result.data.is_medication === false) {
-        setMedName("");
-        setDosage("");
-        setInstructions("");
-        setRawOcrText("");
-        setScanWarning(
-          result.data.reason ||
-            "รูปภาพนี้ไม่ใช่ฉลากยาหรือซองยา กรุณาเลือกรูปซองยา แผงยา หรือฉลากยา"
-        );
-        return;
-      }
-
-      setMedName(result.data.medication_name || "");
-      setDosage(result.data.dosage || "");
-      setInstructions(result.data.instructions || "");
-      setFrequencyHours(result.data.suggested_frequency_hours || 8);
-      setRawOcrText(result.data.raw_ocr_text || "");
-    } catch (err) {
-      console.error("สแกนยาไม่สำเร็จ:", err);
-      setMedName("");
-      setDosage("");
-      setInstructions("");
-      setRawOcrText("");
-      setScanWarning("เกิดข้อผิดพลาดในการเชื่อมต่อระบบสแกนฉลากยา");
-    } finally {
-      setIsScanning(false);
-    }
+  // เพิ่มคำแนะนำยอดฮิตลงในช่องคำแนะนำ (ไม่ซ้ำหากมีอยู่แล้ว)
+  function appendQuickInstruction(text: string) {
+    setInstructions((prev) => {
+      const current = prev.trim();
+      if (!current) return text;
+      if (current.includes(text)) return current;
+      return `${current} ${text}`;
+    });
   }
 
   // บันทึกรายการยาลงตาราง medications ใน Supabase แล้วรีเฟรชหน้าให้ Dashboard อัปเดต
@@ -268,7 +216,7 @@ export default function MedicationPage() {
     if (!medName.trim() || saving) return;
 
     setSaving(true);
-    setScanWarning(null);
+    setFormWarning(null);
     const timeSlots = buildTimeSlots(startTime, frequencyHours);
     const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -286,7 +234,7 @@ export default function MedicationPage() {
       } = await supabase.auth.getUser();
 
       if (!user) {
-        setScanWarning("กรุณาเข้าสู่ระบบก่อนบันทึกตารางยา");
+        setFormWarning("กรุณาเข้าสู่ระบบก่อนบันทึกตารางยา");
         return;
       }
 
@@ -321,7 +269,9 @@ export default function MedicationPage() {
 
       if (error) {
         console.error("Error saving medication:", error);
-        setScanWarning("เกิดข้อผิดพลาดในการบันทึกยาลงฐานข้อมูล: " + error.message);
+        setFormWarning(
+          "เกิดข้อผิดพลาดในการบันทึกยาลงฐานข้อมูล: " + error.message
+        );
         return;
       }
 
@@ -333,8 +283,6 @@ export default function MedicationPage() {
         frequencyHours,
         startTime,
         timeSlots,
-        rawText: rawOcrText,
-        previewUrl: previewImg ?? undefined,
       };
 
       setMedList((prev) => [newItem, ...prev]);
@@ -347,13 +295,11 @@ export default function MedicationPage() {
       setMedName("");
       setDosage("");
       setInstructions("");
-      setPreviewImg(null);
-      setRawOcrText("");
 
       router.refresh();
     } catch (err) {
       console.error("Unexpected error:", err);
-      setScanWarning("เกิดข้อผิดพลาดไม่คาดคิดระหว่างบันทึกข้อมูล");
+      setFormWarning("เกิดข้อผิดพลาดไม่คาดคิดระหว่างบันทึกข้อมูล");
     } finally {
       setSaving(false);
     }
@@ -382,7 +328,7 @@ export default function MedicationPage() {
   }
 
   return (
-    <Shell title="ระบบตั้งเวลาเตือนกินยา & สแกนซองยาด้วย AI">
+    <Shell title="ระบบตั้งเวลาเตือนกินยา">
       {/* แจ้งเตือนแบบลอยมุมขวาล่าง */}
       {toastNotification && (
         <div
@@ -545,148 +491,81 @@ export default function MedicationPage() {
         )}
       </div>
 
-      {/* คอลัมน์ซ้าย-ขวา: สแกนซองยา AI + ฟอร์มตั้งเวลาเตือน */}
-      <div className="grid gap-4 xl:grid-cols-2">
-        {/* ส่วนสแกนซองยาด้วย AI (เป้าหมาย Tour #tour-med-ocr) */}
-        <section id="tour-med-ocr" className="card space-y-3 text-xs">
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
-            <Sparkles className="size-4 text-indigo" />
-            <h2 className="h2 !mb-0 !text-sm">
-              ถ่ายภาพ / แนบรูปฉลากยาด้วย AI
-            </h2>
-          </div>
+      {/* ฟอร์มกรอกและบันทึกตารางยา (เป้าหมาย Tour #tour-med-form) */}
+      <form
+        id="tour-med-form"
+        onSubmit={handleAddMedication}
+        className="card space-y-3 text-xs"
+      >
+        <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
+          <Pill className="size-4 text-indigo" />
+          <h2 className="h2 !mb-0 !text-sm">ข้อมูลยาและตั้งเวลาเตือน</h2>
+        </div>
 
+        {formWarning && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger-soft p-3 text-xs font-bold text-danger"
+          >
+            <AlertCircle className="mt-0.5 size-4 shrink-0 text-danger" />
+            <span>{formWarning}</span>
+          </div>
+        )}
+
+        <label className="block text-xs font-bold text-navy">
+          ชื่อยา / ตัวยาสำคัญ *
           <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            ref={fileInputRef}
-            onChange={handleFileChange}
-            className="hidden"
+            type="text"
+            required
+            value={medName}
+            onChange={(e) => setMedName(e.target.value)}
+            placeholder="เช่น พาราเซตามอล 500mg, ยาลดความดัน"
+            className="field mt-1 !min-h-0 !py-2 !text-xs font-normal"
           />
+        </label>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="btn flex-1 justify-center !min-h-0 !py-2 !text-xs"
-            >
-              <Camera className="size-3.5" />
-              <span>เปิดกล้องถ่ายซองยา</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="btn-soft flex-1 justify-center !min-h-0 !py-2 !text-xs"
-            >
-              <Upload className="size-3.5" />
-              <span>แนบรูปภาพจากคลัง</span>
-            </button>
-          </div>
-
-          {previewImg && (
-            <div className="relative mt-2 overflow-hidden rounded-xl border border-slate-200">
-              <img
-                src={previewImg}
-                alt="รูปภาพซองยา"
-                className="h-40 w-full object-cover"
-              />
-              {isScanning && (
-                <div className="absolute inset-0 flex items-center justify-center bg-navy/70 text-xs font-bold text-white backdrop-blur-sm">
-                  <Sparkles className="mr-1.5 size-4 animate-spin" />
-                  AI กำลังวิเคราะห์ข้อความบนฉลากยาอย่างละเอียด...
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* กล่องแจ้งเตือนสีแดงเมื่อรูปภาพไม่ใช่ฉลากยาหรือสแกนไม่สำเร็จ */}
-          {scanWarning && (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger-soft p-3 text-xs font-bold text-danger"
-            >
-              <AlertCircle className="mt-0.5 size-4 shrink-0 text-danger" />
-              <span>{scanWarning}</span>
-            </div>
-          )}
-
-          {rawOcrText && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-muted">
-              <p className="mb-0.5 font-bold text-navy">
-                ข้อความที่ AI สแกนได้จากฉลาก (ไม่บิดเบือนเนื้อหา):
-              </p>
-              <p className="font-mono italic text-ink">{rawOcrText}</p>
-            </div>
-          )}
-        </section>
-
-        {/* ฟอร์มกรอกและบันทึกตารางยา (เป้าหมาย Tour #tour-med-form) */}
-        <form
-          id="tour-med-form"
-          onSubmit={handleAddMedication}
-          className="card space-y-3 text-xs"
-        >
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
-            <Pill className="size-4 text-indigo" />
-            <h2 className="h2 !mb-0 !text-sm">
-              ข้อมูลยาและตั้งเวลาเตือน
-            </h2>
-          </div>
-
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <label className="block text-xs font-bold text-navy">
-            ชื่อยา / ตัวยาสำคัญ *
+            ขนาดรับประทาน *
             <input
               type="text"
               required
-              value={medName}
-              onChange={(e) => setMedName(e.target.value)}
-              placeholder="เช่น พาราเซตามอล 500mg, ยาลดความดัน"
+              value={dosage}
+              onChange={(e) => setDosage(e.target.value)}
+              placeholder="เช่น 1 เม็ด, 10 ml"
               className="field mt-1 !min-h-0 !py-2 !text-xs font-normal"
             />
           </label>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <label className="block text-xs font-bold text-navy">
-              ขนาดรับประทาน *
-              <input
-                type="text"
-                required
-                value={dosage}
-                onChange={(e) => setDosage(e.target.value)}
-                placeholder="เช่น 1 เม็ด, 10 ml"
-                className="field mt-1 !min-h-0 !py-2 !text-xs font-normal"
-              />
-            </label>
-
-            <label className="block text-xs font-bold text-navy">
-              เวลาเริ่มมื้อแรก
-              <input
-                type="time"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="field mt-1 !min-h-0 !py-2 !text-xs font-normal"
-              />
-            </label>
-          </div>
-
           <label className="block text-xs font-bold text-navy">
-            เตือนทุกกี่ชั่วโมง (ความถี่การกิน) *
-            <select
-              value={frequencyHours}
-              onChange={(e) => setFrequencyHours(Number(e.target.value))}
+            เวลาเริ่มมื้อแรก
+            <input
+              type="time"
+              value={startTime}
+              onChange={(e) => setStartTime(e.target.value)}
               className="field mt-1 !min-h-0 !py-2 !text-xs font-normal"
-            >
-              <option value={4}>ทุก 4 ชั่วโมง (6 มื้อ/วัน)</option>
-              <option value={6}>ทุก 6 ชั่วโมง (4 มื้อ/วัน)</option>
-              <option value={8}>
-                ทุก 8 ชั่วโมง (3 มื้อ/วัน - เช้า/กลางวัน/เย็น)
-              </option>
-              <option value={12}>ทุก 12 ชั่วโมง (2 มื้อ/วัน - เช้า/เย็น)</option>
-              <option value={24}>ทุก 24 ชั่วโมง (วันละ 1 ครั้ง)</option>
-            </select>
+            />
           </label>
+        </div>
 
+        <label className="block text-xs font-bold text-navy">
+          เตือนทุกกี่ชั่วโมง (ความถี่การกิน) *
+          <select
+            value={frequencyHours}
+            onChange={(e) => setFrequencyHours(Number(e.target.value))}
+            className="field mt-1 !min-h-0 !py-2 !text-xs font-normal"
+          >
+            <option value={4}>ทุก 4 ชั่วโมง (6 มื้อ/วัน)</option>
+            <option value={6}>ทุก 6 ชั่วโมง (4 มื้อ/วัน)</option>
+            <option value={8}>
+              ทุก 8 ชั่วโมง (3 มื้อ/วัน - เช้า/กลางวัน/เย็น)
+            </option>
+            <option value={12}>ทุก 12 ชั่วโมง (2 มื้อ/วัน - เช้า/เย็น)</option>
+            <option value={24}>ทุก 24 ชั่วโมง (วันละ 1 ครั้ง)</option>
+          </select>
+        </label>
+
+        <div className="space-y-1.5">
           <label className="block text-xs font-bold text-navy">
             คำแนะนำเพิ่มเติม / ข้อควรระวัง
             <textarea
@@ -697,17 +576,29 @@ export default function MedicationPage() {
               className="field mt-1 !min-h-0 !py-2 !text-xs font-normal"
             />
           </label>
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_INSTRUCTIONS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => appendQuickInstruction(chip)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-medium text-navy transition hover:bg-indigo-soft/70"
+              >
+                + {chip}
+              </button>
+            ))}
+          </div>
+        </div>
 
-          <button
-            type="submit"
-            disabled={saving}
-            className="btn w-full justify-center !min-h-0 !py-2 !text-xs disabled:opacity-60"
-          >
-            <Check className="size-4" />
-            <span>{saving ? "กำลังบันทึก..." : "บันทึกตารางเตือนกินยา"}</span>
-          </button>
-        </form>
-      </div>
+        <button
+          type="submit"
+          disabled={saving}
+          className="btn w-full justify-center !min-h-0 !py-2 !text-xs disabled:opacity-60"
+        >
+          <Check className="size-4" />
+          <span>{saving ? "กำลังบันทึก..." : "บันทึกตารางเตือนกินยา"}</span>
+        </button>
+      </form>
 
       {/* รายการยาที่ตั้งเตือนไว้ (เป้าหมาย Tour #tour-med-list) */}
       <section id="tour-med-list" className="card text-xs">
@@ -726,17 +617,9 @@ export default function MedicationPage() {
                 className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3"
               >
                 <div className="flex items-start gap-2.5">
-                  {item.previewUrl ? (
-                    <img
-                      src={item.previewUrl}
-                      alt={item.name}
-                      className="size-10 rounded-lg border border-slate-200 object-cover"
-                    />
-                  ) : (
-                    <div className="flex size-10 items-center justify-center rounded-lg bg-indigo-soft text-indigo">
-                      <Pill className="size-4" />
-                    </div>
-                  )}
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-indigo-soft text-indigo">
+                    <Pill className="size-4" />
+                  </div>
                   <div>
                     <h3 className="text-xs font-bold text-navy">{item.name}</h3>
                     <p className="text-[11px] text-muted">

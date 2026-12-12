@@ -37,6 +37,7 @@ export default async function ProfilePage() {
       profile={{
         full_name: resolvedName,
         role: profile?.role,
+        avatar_url: resolvedAvatar,
       }}
       managedMembers={members ?? []}
     >

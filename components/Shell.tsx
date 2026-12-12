@@ -1,13 +1,14 @@
 "use client";
 
 import AppTour from "@/components/AppTour";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   AlertTriangle,
   BarChart3,
+  ChevronDown,
   HeartPulse,
   LogOut,
   Menu,
@@ -35,16 +36,20 @@ type ShellProps = {
   profile?: {
     full_name?: string | null;
     role?: string | null;
+    avatar_url?: string | null;
   } | null;
   managedMembers?: ManagedMember[];
   activeMemberId?: string;
 };
 
-// รายการเมนูหลักของระบบ
-const NAV_ITEMS = [
-  { href: "/caregiver/dashboard", label: "ภาพรวม", icon: Activity },
+// เมนูย่อยที่อยู่ภายใต้หน้า "ภาพรวม" (/caregiver/dashboard)
+const OVERVIEW_SUB_ITEMS = [
   { href: "/caregiver/dashboard#trends", label: "แนวโน้ม", icon: BarChart3 },
   { href: "/caregiver/dashboard#alerts", label: "ผิดปกติ", icon: AlertTriangle },
+];
+
+// รายการเมนูหลักอื่นๆ ของระบบ
+const OTHER_NAV_ITEMS = [
   { href: "/caregiver/medications", label: "เตือนกินยา", icon: Pill },
   { href: "/caregiver/ai", label: "AI", icon: Sparkles },
   { href: "/caregiver/dashboard#add-member", label: "เพิ่มคน", icon: UserPlus },
@@ -61,12 +66,24 @@ export default function Shell({
   const router = useRouter();
   const supabase = supabaseBrowser();
 
-  // สถานะเปิด-ปิดเมนู drawer บนมือถือ และสถานะกำลังออกจากระบบ
+  // สถานะเปิด-ปิดเมนู drawer บนมือถือ, สถานะกำลังออกจากระบบ, error ของรูป และสถานะกางเมนูย่อยของ "ภาพรวม"
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [avatarLoadError, setAvatarLoadError] = useState(false);
+  const [overviewSubOpen, setOverviewSubOpen] = useState(
+    pathname === "/caregiver/dashboard"
+  );
+
+  // เปิดเมนูย่อย "ภาพรวม" อัตโนมัติเมื่ออยู่ในหน้า /caregiver/dashboard
+  useEffect(() => {
+    if (pathname === "/caregiver/dashboard") {
+      setOverviewSubOpen(true);
+    }
+  }, [pathname]);
 
   // กำหนดให้โลโก้ชี้กลับหน้าหลักของผู้สูงอายุ (/elder/dashboard) เสมอ
   const homeHref = "/elder/dashboard";
+  const isOverviewPage = pathname === "/caregiver/dashboard";
 
   // ออกจากระบบฝั่ง Client เพื่อล้าง session แล้วพาไปหน้า /login
   async function handleLogout() {
@@ -81,6 +98,9 @@ export default function Shell({
       setSigningOut(false);
     }
   }
+
+  const displayName = profile?.full_name || "ผู้ใช้งาน";
+  const showAvatarImage = Boolean(profile?.avatar_url) && !avatarLoadError;
 
   return (
     <div className="min-h-screen bg-slate-50 text-ink">
@@ -119,21 +139,45 @@ export default function Shell({
           </div>
         </div>
 
-        {/* แถบเมนูแนวนอนบนมือถือ */}
+        {/* แถบเมนูแนวนอนบนมือถือ (กลุ่มภาพรวม + เมนูย่อย แนวโน้ม / ผิดปกติ อยู่ติดกัน) */}
         <nav
           aria-label="เมนูหลักบนมือถือ"
-          className="flex gap-1.5 overflow-x-auto border-t border-slate-100 px-4 py-2"
+          className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 px-4 py-2"
         >
-          {NAV_ITEMS.map((item) => {
+          <div className="flex shrink-0 items-center gap-1 rounded-xl bg-slate-100/90 p-0.5">
+            <Link
+              href="/caregiver/dashboard"
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-xs font-bold transition ${
+                isOverviewPage
+                  ? "bg-navy text-white"
+                  : "text-navy hover:bg-indigo-soft/70"
+              }`}
+            >
+              <Activity aria-hidden className="size-3.5" />
+              <span>ภาพรวม</span>
+            </Link>
+
+            {OVERVIEW_SUB_ITEMS.map((sub) => {
+              const SubIcon = sub.icon;
+              return (
+                <Link
+                  key={sub.href}
+                  href={sub.href}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-[10px] px-2.5 py-1.5 text-[11px] font-bold text-navy transition hover:bg-white"
+                >
+                  <SubIcon aria-hidden className="size-3 text-indigo" />
+                  <span>{sub.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+
+          {OTHER_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            // เช็กเส้นทาง active แบบเจาะจงเพื่อไม่ให้ไฮไลต์ซ้อนกับ anchor (#)
             const isActive =
-              item.href === "/caregiver/ai"
-                ? pathname === "/caregiver/ai"
-                : item.href === "/caregiver/medications"
-                ? pathname === "/caregiver/medications"
-                : item.href === "/caregiver/dashboard" &&
-                  pathname === "/caregiver/dashboard";
+              (item.href === "/caregiver/ai" && pathname === "/caregiver/ai") ||
+              (item.href === "/caregiver/medications" &&
+                pathname === "/caregiver/medications");
 
             return (
               <Link
@@ -223,15 +267,70 @@ export default function Shell({
             </Link>
 
             <nav aria-label="เมนูหลัก" className="space-y-1.5">
-              {NAV_ITEMS.map((item) => {
+              {/* กลุ่มเมนู "ภาพรวม" พร้อม Sub-menu bar "แนวโน้ม" และ "ผิดปกติ" ด้านล่าง */}
+              <div className="space-y-1">
+                <div
+                  className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-bold transition ${
+                    isOverviewPage
+                      ? "bg-navy text-white shadow-sm"
+                      : "text-navy hover:bg-indigo-soft/60"
+                  }`}
+                >
+                  <Link
+                    href="/caregiver/dashboard"
+                    onClick={() => setOverviewSubOpen(true)}
+                    className="flex flex-1 items-center gap-3"
+                  >
+                    <Activity aria-hidden className="size-4" />
+                    <span>ภาพรวม</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setOverviewSubOpen((prev) => !prev)}
+                    aria-expanded={overviewSubOpen}
+                    aria-label="เปิดหรือปิดเมนูย่อยของภาพรวม"
+                    className={`rounded-lg p-1 transition ${
+                      isOverviewPage ? "hover:bg-white/15" : "hover:bg-slate-200/70"
+                    }`}
+                  >
+                    <ChevronDown
+                      aria-hidden
+                      className={`size-4 transition-transform ${
+                        overviewSubOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {overviewSubOpen && (
+                  <div
+                    role="group"
+                    aria-label="เมนูย่อยภาพรวม"
+                    className="ml-4 space-y-1 border-l-2 border-indigo-soft pl-2.5"
+                  >
+                    {OVERVIEW_SUB_ITEMS.map((sub) => {
+                      const SubIcon = sub.icon;
+                      return (
+                        <Link
+                          key={sub.href}
+                          href={sub.href}
+                          className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold text-navy transition hover:bg-indigo-soft/60"
+                        >
+                          <SubIcon aria-hidden className="size-3.5 text-indigo" />
+                          <span>{sub.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {OTHER_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const isActive =
-                  item.href === "/caregiver/ai"
-                    ? pathname === "/caregiver/ai"
-                    : item.href === "/caregiver/medications"
-                    ? pathname === "/caregiver/medications"
-                    : item.href === "/caregiver/dashboard" &&
-                      pathname === "/caregiver/dashboard";
+                  (item.href === "/caregiver/ai" && pathname === "/caregiver/ai") ||
+                  (item.href === "/caregiver/medications" &&
+                    pathname === "/caregiver/medications");
 
                 return (
                   <Link
@@ -279,13 +378,21 @@ export default function Shell({
         <aside className="w-full shrink-0 space-y-5 border-t border-slate-200 bg-white p-4 sm:p-6 xl:sticky xl:top-0 xl:h-screen xl:w-80 xl:border-l xl:border-t-0">
           <div className="card !p-4">
             <div className="flex items-center gap-3">
-              <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-navy font-bold text-white">
-                {profile?.full_name ? profile.full_name[0] : "ผ"}
-              </div>
+              {showAvatarImage ? (
+                <img
+                  key={profile?.avatar_url}
+                  src={profile?.avatar_url ?? ""}
+                  alt={displayName}
+                  onError={() => setAvatarLoadError(true)}
+                  className="size-11 shrink-0 rounded-2xl border border-slate-200 object-cover"
+                />
+              ) : (
+                <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-navy font-bold text-white">
+                  {displayName[0] || "ผ"}
+                </div>
+              )}
               <div className="min-w-0">
-                <p className="truncate font-bold text-navy">
-                  {profile?.full_name || "ผู้ใช้งาน"}
-                </p>
+                <p className="truncate font-bold text-navy">{displayName}</p>
                 <p className="text-xs font-medium text-indigo">
                   สมาชิกครอบครัว / ผู้ดูแล
                 </p>
