@@ -174,13 +174,14 @@ export async function POST(req: Request) {
           Math.min(PER_CALL_TIMEOUT_MS, remaining)
         );
 
-        if (outcome.ok) {
-          return NextResponse.json({ success: true, reply: outcome.text });
+        switch (outcome.ok) {
+          case true:
+            return NextResponse.json({ success: true, reply: outcome.text });
+          case false:
+            if (FATAL_STATUSES.includes(outcome.status)) break outer;
+            if (!outcome.retryable || attempt === retries) break;
+            break;
         }
-
-        const failure = outcome;
-        if (FATAL_STATUSES.includes(failure.status)) break outer;
-        if (!failure.retryable || attempt === retries) break;
       }
     }
 
